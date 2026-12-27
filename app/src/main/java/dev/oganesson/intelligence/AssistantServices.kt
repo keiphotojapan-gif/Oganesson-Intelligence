@@ -13,6 +13,7 @@ import android.service.voice.VoiceInteractionSessionService
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.Window
 
 /** System-owned assistant entry point. No persistent microphone, overlay or polling. */
 class AssistantVoiceService : VoiceInteractionService() {
@@ -76,19 +77,13 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
             w.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
             w.setDimAmount(0f)
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
-            w.setDecorFitsSystemWindows(false)
-            w.attributes = w.attributes.apply {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            }
-            w.statusBarColor=Color.TRANSPARENT
-            w.navigationBarColor=Color.TRANSPARENT
-            w.isStatusBarContrastEnforced=false
-            w.isNavigationBarContrastEnforced=false
+            EdgeToEdgeAssistantWindow.apply(w)
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         // Only the session is opened. The foreground launcher/application stays behind it.
         val manual = args?.getBoolean(AssistantVoiceService.EXTRA_MANUAL_MIC,false) ?: false
         surface?.open(autoListen = !manual)
+        surface?.post { surface?.requestApplyInsets() }
     }
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)

@@ -21,7 +21,13 @@ class MotionView(context: Context) : View(context) {
     private var safeTop = 0f
     private var safeLeft = 0f
     private var safeRight = 0f
-    private val hole = RectF()
+    private var cameraOnScreen: CameraBox? = null
+    private var cameraSource = "fallback"
+    private var deliveredInsets: WindowInsets? = null
+    private val screenOrigin = IntArray(2)
+    private val windowOrigin = IntArray(2)
+    private var originX = 0f
+    private var originY = 0f
     private val panel = RectF()
     private val compact = RectF()
     private val shape = RectF()
@@ -37,24 +43,50 @@ class MotionView(context: Context) : View(context) {
     fun panelBounds(rect: RectF) { if(panel!=rect){panel.set(rect);invalidate()} }
     fun halt() { running=false; engine.reset(); last=0L; fpsTime=0L; frameCount=0; invalidate() }
     fun geometry(insets: WindowInsets) {
-        val s=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        safeTop=s.top.toFloat(); safeLeft=s.left.toFloat(); safeRight=s.right.toFloat()
-        val top=insets.displayCutout?.boundingRectTop
-        if(top!=null && !top.isEmpty) hole.set(top) else hole.setEmpty()
-        invalidate()
+        deliveredInsets=insets
+        refreshGeometry()
     }
-    /** Insets are window-relative. Keep the visible body below the safe status area.
-     * A tiny black join touches the reported cutout bottom when the geometry permits. */
-    fun compactBounds(w: Int = width): RectF {
-        val left=safeLeft+10*d; val right=max(left+1f,w-safeRight-10*d)
-        val available=right-left
-        val ow=min(144*d,available*.66f)
-        val oh=min(112*d,ow*.80f)
-        val lo=left+ow/2; val hi=max(lo,right-ow/2)
-        val cx=(if(hole.isEmpty) (left+right)/2 else hole.centerX()).coerceIn(lo,hi)
-        val top=max(safeTop,if(hole.isEmpty)0f else hole.bottom) + if(hole.isEmpty) 5*d else 0f
-        compact.set(cx-ow/2,top,cx+ow/2,top+oh)
+    /** Display cutout rectangles are independent of an assistant window's consumed insets.
+     * Root-window insets are a secondary source and are translated into display coordinates. */
+    fun refreshGeometry():Boolean {
+        if(!isAttachedToWindow || width<=0)return false
+        getLocationOnScreen(screenOrigin)
+        getLocationInWindow(windowOrigin)
+        val nx=screenOrigin[0].toFloat()
+        val ny=screenOrigin[1].toFloat()
+        val root=rootWindowInsets ?: deliveredInsets
+        val safe=root?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val displayTop=runCatching { display?.cutout?.boundingRectTop }.getOrNull()?.takeUnless{it.isEmpty}
+        val windowTop=root?.displayCutout?.boundingRectTop?.takeUnless{it.isEmpty}
+        val source=when { displayTop!=null->"Display.cutout";windowTop!=null->"WindowInsets.cutout";else->"fallback" }
+        val camera=when {
+            displayTop!=null->CameraBox(displayTop.left.toFloat(),displayTop.top.toFloat(),displayTop.right.toFloat(),displayTop.bottom.toFloat())
+            windowTop!=null->{
+                val dx=nx-windowOrigin[0];val dy=ny-windowOrigin[1]
+                CameraBox(windowTop.left+dx,windowTop.top+dy,windowTop.right+dx,windowTop.bottom+dy)
+            }
+            else->null
+        }
+        val st=safe?.top?.toFloat() ?: 0f
+        val sl=safe?.left?.toFloat() ?: 0f
+        val sr=safe?.right?.toFloat() ?: 0f
+        val changed=cameraOnScreen!=camera||cameraSource!=source||originX!=nx||originY!=ny||safeTop!=st||safeLeft!=sl||safeRight!=sr
+        cameraOnScreen=camera;cameraSource=source;originX=nx;originY=ny
+        safeTop=st;safeLeft=sl;safeRight=sr
+        if(changed)invalidate()
+        return changed
+    }
+    private fun placement(w:Int=width)=CameraAnchorGeometry.place(w,d,originX,originY,cameraOnScreen,safeLeft,safeRight,settings.cameraOffsetX,settings.cameraOffsetY)
+    fun compactBounds(w:Int=width):RectF {
+        val q=placement(w).body
+        compact.set(q.left,q.top,q.right,q.bottom)
         return RectF(compact)
+    }
+    fun geometryReport():String {
+        val q=placement()
+        val box=cameraOnScreen
+        val camera=if(box==null)"not reported" else "x=${box.centerX.roundToInt()} y=${box.centerY.roundToInt()}"
+        return "${cameraSource} | camera ${camera} | view y=${originY.roundToInt()} | prism top=${(q.body.top+originY).roundToInt()}px"+if(q.clipped)" | OEM top constrained" else ""
     }
     override fun onDetachedFromWindow() { halt(); super.onDetachedFromWindow() }
     override fun onDraw(canvas: Canvas) {
@@ -65,20 +97,21 @@ class MotionView(context: Context) : View(context) {
         last=now
         val f=engine.step(dt)
         val v=f.visibility; val m=f.morph; val s=settings
+        val placement=placement()
         val c=compactBounds()
-        val ax=if(hole.isEmpty)c.centerX() else hole.centerX()
-        val ay=if(hole.isEmpty)c.top else hole.bottom
-        val seedW=if(hole.isEmpty)18*d else min(max(10*d,hole.width()/2+3*d),c.width()/2)
+        val ax=placement.anchorX
+        val ay=placement.anchorY
+        val seedW=min(max(9*d,(cameraOnScreen?.width ?: 26*d)/2+3*d),c.width()/2)
         val seedH=8*d
-        val cx=mix(ax,c.centerX(),v); val cy=mix(ay,c.centerY(),v)
         val pulse=1f+(if(s.reduceMotion)0f else .018f*sin(f.phase*1.9f)) + .035f*f.audio
+        val cx=mix(ax,c.centerX(),v); val cy=mix(ay,c.top+c.height()/2*pulse,v)
         val hw=mix(seedW,c.width()/2*pulse,v); val hh=mix(seedH,c.height()/2*pulse,v)
         val dest=if(panel.isEmpty)RectF(12*d,safeTop+4*d,width-12*d,safeTop+154*d) else panel
         val x=mix(cx,dest.centerX(),m); val y=mix(cy,dest.centerY(),m)
         val w=max(1f,mix(hw,dest.width()/2,m)); val h=max(1f,mix(hh,dest.height()/2,m))
         shape.set(x-w,y-h,x+w,y+h)
-        // Keep physical cutout pixels and status icons untouched; only join the lower edge.
-        val join=if(hole.isEmpty || abs(ax-c.centerX())>c.width()*.37f)0f else (1f-m)*v
+        // The black cap visually surrounds the physical hole; system icons remain OS-owned.
+        val join=if(!placement.detected || abs(ax-c.centerX())>c.width()*.37f)0f else (1f-m)*v
         val edge=when(s.style){MotionStyle.ORB->0f;MotionStyle.FUSION->.018f;MotionStyle.EDGE->.055f}*f.edge*v*s.strength
         if(edge>.001f) {
             paint.shader=null;paint.style=Paint.Style.STROKE;paint.strokeWidth=2*d
@@ -109,7 +142,7 @@ class MotionView(context: Context) : View(context) {
         frameCount++;if(fpsTime==0L)fpsTime=now
         if(now-fpsTime>=1_000_000_000L){
             val fps=frameCount*1e9/(now-fpsTime)
-            onDiagnostics?.invoke("${rendererName} | ${fps.roundToInt()} fps | ${(1000/fps).roundToInt()} ms | RMS ${(f.audio*100).roundToInt()}%")
+            onDiagnostics?.invoke("${rendererName} | ${fps.roundToInt()} fps | ${(1000/fps).roundToInt()} ms | RMS ${(f.audio*100).roundToInt()}%\n${geometryReport()}")
             fpsTime=now;frameCount=0
         }
         if(engine.state in setOf(OgState.DISMISSING,OgState.CANCELLED,OgState.IDLE)&&v<.008f){halt();return}

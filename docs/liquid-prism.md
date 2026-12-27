@@ -24,3 +24,13 @@
 
 ## Verification
 CI: compile, unit tests, lint, APK signing check. Real-device acceptance: center/side/no cutout, dark/light wallpaper, orientation, 60/120 Hz, compact touch target, long press/IME, recording RMS, panel readability, close/Back, denied microphone, disabled blur, shader fallback. No claim of pixel-identical or verified GPU output until real-device measurements.
+
+## Alpha 04: camera alignment correction
+
+The reported device screenshot showed a gap between the physical camera and the prism. The previous `max(safeTop, hole.bottom)` rule placed it below the status bar, even when the hole was detected. The new pure geometry function uses the reported camera top minus 5 dp and the view's screen origin; without a reported cutout it uses a near-top center fallback instead of `safeTop`. `Display.getCutout()` is preferred because assistant-window insets can be consumed. Window-level geometry is translated into display coordinates before use. Edge-to-edge fit-insets options are requested explicitly for both session and compatibility activities. Camera placement unit tests cover centered/offset/missing cutouts, side cutouts and OEM clipping. Motion Lab reports actual source and coordinates; manual signed dp correction is persisted. Status icons remain OS-owned; the app does not open the camera, hide privacy indicators or bypass compositor clipping.
+
+Additional references:
+- https://developer.android.com/reference/android/view/Display#getCutout()
+- https://developer.android.com/reference/android/view/View#getLocationOnScreen(int[])
+- https://developer.android.com/reference/android/view/WindowManager.LayoutParams#setFitInsetsTypes(int)
+- https://developer.android.com/develop/ui/views/layout/display-cutout

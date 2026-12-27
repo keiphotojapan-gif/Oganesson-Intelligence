@@ -24,6 +24,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.WindowInsets
+import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -75,6 +76,10 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     private var activeSettings = settingsStore.load()
     private val diagnostic = text("描画計測中",12,false).apply { setTextColor(0xffa1a1aa.toInt()) }
     private var labPanel: LinearLayout? = null
+    private val cameraLayoutObserver=ViewTreeObserver.OnPreDrawListener {
+        if(motion.refreshGeometry())updateLayout()
+        true
+    }
     init {
         setBackgroundColor(Color.TRANSPARENT)
         clipChildren=false
@@ -101,7 +106,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
             safe=Rect(bars.left,bars.top,bars.right,bars.bottom); imeBottom=insets.getInsets(WindowInsets.Type.ime()).bottom
             motion.geometry(insets); updateLayout(); insets
         }
-        addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateLayout() }
+        addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> motion.refreshGeometry();updateLayout() }
     }
     private fun dp(value: Int) = (value*resources.displayMetrics.density+.5f).toInt()
     private fun text(value: String, size: Int, bold:Boolean) = TextView(context).apply { text=value; textSize=size.toFloat(); setTextColor(Color.WHITE); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL); includeFontPadding=false }
@@ -234,7 +239,15 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     fun shutdown() {
         alive=false; pendingAutoListen=false; handler.removeCallbacksAndMessages(null); panel.animate().cancel(); stopSpeech(); tts?.stop(); tts?.shutdown(); tts=null; ttsReady=false; motion.halt(); waveform.setLevel(0f);onPanelModeChanged?.invoke(false);visibility=GONE
     }
-    override fun onDetachedFromWindow() { shutdown(); super.onDetachedFromWindow() }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(cameraLayoutObserver)
+        requestApplyInsets()
+    }
+    override fun onDetachedFromWindow() {
+        if(viewTreeObserver.isAlive)viewTreeObserver.removeOnPreDrawListener(cameraLayoutObserver)
+        shutdown(); super.onDetachedFromWindow()
+    }
     private fun setupLab() {
         val holder=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)); background=glass(20,0xee15151e.toInt()) }
         holder.addView(diagnostic); motion.onDiagnostics={diagnostic.text=it}

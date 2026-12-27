@@ -62,3 +62,7 @@ Select Oganesson Intelligence under Android's default digital assistant settings
 
 A compact camera-edge prism replaces the rainbow perimeter as the default. Tap for speech, long press for typing, Back to dismiss. Recording expands into the same optical surface with live partial transcription and an RMS history meter (not FFT). Results stay explicitly labeled as recognition / test output, not an AI answer. Optional legacy edge styles produce only a faint neutral line. No screenshot capture. Supported system sessions may use cross-window blur while expanded; on unsupported devices use a high-opacity translucent panel. Cutout geometry is best effort from WindowInsets; exact hardware/SystemUI overlap is not guaranteed. GPU runtime shader needs real-device verification; Canvas fallback keeps black/silver styling.
 See [visual engineering notes](docs/liquid-prism.md).
+
+## 0.1.3 Alpha 04 — Camera anchor alignment
+
+Removed the compact prism's status-bar-bottom constraint. Use display-level cutout geometry first, window insets second, and subtract the actual view screen origin. The black cap starts 5 dp above the detected cutout's top; the lens cannot be drawn over physically absent pixels. A top-centered fallback and signed dp calibration are available when an OEM withholds or misreports the cutout. The window requests edge-to-edge drawing and leaves system bars visible. Motion Lab reports geometry source, camera center, view origin, prism top and top clipping. The expanded text surface retains safe-area padding. Real-device confirmation remains required.

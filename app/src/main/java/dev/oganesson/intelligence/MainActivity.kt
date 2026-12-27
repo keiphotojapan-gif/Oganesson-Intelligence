@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
             Text("Oganesson",fontSize=32.sp,fontWeight=FontWeight.Medium,letterSpacing=(-.9f).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
             Text("I N T E L L I G E N C E",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(10.dp))
-            Text("Motion & Interface  ·  0.1.2 alpha03",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+            Text("Motion & Interface  ·  0.1.3 alpha04",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(26.dp))
             Button(onClick={launchOverHome()},shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color.Black)) { Text("ホーム画面で Og を起動",fontWeight=FontWeight.SemiBold) }
             TextButton(onClick={preview(true)},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Motion Lab を開く") }
@@ -113,6 +113,10 @@ class MainActivity : ComponentActivity() {
                     FilterChip(selected=config.style==mode,onClick={update(config.copy(style=mode))},label={Text(when(mode){MotionStyle.ORB->"Prism";MotionStyle.FUSION->"Soft";MotionStyle.EDGE->"Edge"},fontSize=12.sp)},modifier=Modifier.weight(1f))
                 }
             }
+            Text("インカメラ位置は自動検出します。位置情報が端末から取得できない場合のみ、下の微調整を使用してください。負の上下値は上方向です。",fontSize=12.sp,color=muted,lineHeight=18.sp)
+            CameraOffsetSlider("カメラ位置・左右",config.cameraOffsetX,-40f..40f){update(config.copy(cameraOffsetX=it))}
+            CameraOffsetSlider("カメラ位置・上下",config.cameraOffsetY,-28f..40f){update(config.copy(cameraOffsetY=it))}
+            TextButton(onClick={update(config.copy(cameraOffsetX=0f,cameraOffsetY=0f))}){Text("カメラ位置を自動に戻す")}
             SettingSlider("内部プリズム光",config.strength,0f..1f) { update(config.copy(strength=it)) }
             SettingSlider("影の広がり",config.spread,0f..1f) { update(config.copy(spread=it)) }
             SettingSlider("アニメーション速度",config.speed,.5f..2f) { update(config.copy(speed=it)) }
@@ -123,7 +127,7 @@ class MainActivity : ComponentActivity() {
             SettingSwitch("ハプティクス","操作に端末標準の振動を使用",config.haptics){update(config.copy(haptics=it))}
             TextButton(onClick={update(MotionSettings())}){Text("モーション設定を初期化")}
             Section("端末・プライバシー")
-            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.2-alpha03",fontSize=14.sp,color=muted,lineHeight=22.sp)
+            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.3-alpha04",fontSize=14.sp,color=muted,lineHeight=22.sp)
             Spacer(Modifier.height(12.dp))
             Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画や他アプリの内容取得は行いません。",fontSize=13.sp,color=muted,lineHeight=21.sp)
             Spacer(Modifier.height(24.dp))
@@ -136,6 +140,9 @@ class MainActivity : ComponentActivity() {
     @Composable private fun SettingSwitch(label:String,desc:String,checked:Boolean,onChange:(Boolean)->Unit){
         Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).padding(end=10.dp)){Text(label,fontSize=16.sp);Text(desc,fontSize=12.sp,color=Color(0xffa1a1aa),lineHeight=18.sp)};Switch(checked,onChange)};HorizontalDivider(color=Color(0xff27272d))
     }
+    @Composable private fun CameraOffsetSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,change:(Float)->Unit){
+        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${value.toInt()} dp",fontSize=13.sp,color=Color(0xffa1a1aa))};Slider(value=value,onValueChange={change(kotlin.math.round(it))},valueRange=range)
+    }
     @Composable private fun SettingSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,change:(Float)->Unit){
         Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${(value*100).toInt()}%",fontSize=13.sp,color=Color(0xffa1a1aa))};Slider(value=value,onValueChange=change,valueRange=range)
     }
@@ -145,7 +152,7 @@ class PreviewActivity : Activity() {
     private var surface: AssistantSurface?=null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setDecorFitsSystemWindows(false)
+        EdgeToEdgeAssistantWindow.apply(window)
         window.statusBarColor=android.graphics.Color.TRANSPARENT
         window.navigationBarColor=android.graphics.Color.TRANSPARENT
         window.decorView.setBackgroundColor(0xff08080e.toInt())
@@ -163,7 +170,7 @@ class AssistEntryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if(AssistantVoiceService.requestSession(this,manualMic=true)) { finish(); return }
-        window.setDecorFitsSystemWindows(false)
+        EdgeToEdgeAssistantWindow.apply(window)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.decorView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
