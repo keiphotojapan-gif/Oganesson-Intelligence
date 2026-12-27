@@ -71,7 +71,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         panel.addView(editor,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         listOf(mic,keyboard,send,speak,expand,end).forEach { buttons.addView(it,LinearLayout.LayoutParams(0,dp(44),1f).apply { marginStart=dp(2); marginEnd=dp(2) }) }
         panel.addView(buttons,LinearLayout.LayoutParams(-1,-2))
-        scroll.addView(panel,ScrollView.LayoutParams(-1,-2))
+        scroll.addView(panel,FrameLayout.LayoutParams(-1,-2))
         addView(scroll,LayoutParams(-1,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { leftMargin=dp(12); rightMargin=dp(12) })
         scroll.addOnLayoutChangeListener { v,_,_,_,_,_,_,_,_ -> motion.panelBounds(RectF(v.left.toFloat(),v.top.toFloat(),v.right.toFloat(),v.bottom.toFloat())) }
         panel.background=glass(28,0xc917171f.toInt())
