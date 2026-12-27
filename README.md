@@ -1,0 +1,55 @@
+# Oganesson Intelligence
+Phase 01 — Motion & Interface / 0.1.0-alpha01
+
+**これはAndroidプロジェクトのソースです。APKそのものではありません。** Android 13（API 33）以上を対象にした、Root不要のネイティブAndroid試作版です。`dev.oganesson.intelligence` は今回設定した暫定のアプリIDです。Appleのソースコード・画像・フォント・音声は使用していません。
+
+## GitHub ActionsでAPKを生成する
+
+1. ZIPを展開し、展開先のルート（`settings.gradle.kts` がある場所）を新規のGitHubリポジトリへコミットします。隠しフォルダ `.github/workflows/build.yml` も必ず含めます。既存の別アプリのリポジトリには入れないでください。
+2. `main` または `master` にpushすると自動でビルドを開始します。または、Actions → Oganesson Android APK → Run workflow から手動実行できます。
+3. ビルドが成功したら、実行結果のArtifactsに表示される `Oganesson-Intelligence-0.1.0-alpha01-debug` をダウンロードして展開します。
+4. `Oganesson-Intelligence-0.1.0-alpha01-debug.apk` をAndroid端末へインストールします。必要に応じ、端末で当該ダウンロード元からのインストールを許可してください。
+
+GitHub CLIを使う場合（新規の空のリポジトリを作成する例）:
+
+```sh
+# ZIPを展開したディレクトリで実行。GitHub CLIは事前に認証する。
+git init -b main
+git add .
+git commit -m "Oganesson Intelligence Phase 01 alpha01"
+gh repo create Oganesson-Intelligence --private --source=. --remote=origin --push
+```
+
+ローカルでのビルドにはJDK 17、Gradle 8.9、Android SDK 35およびbuild-tools 35.0.0が必要です。
+
+```sh
+gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+この初期版はGradle wrapperを含みません。GitHub Actionsは指定バージョンのGradleを準備します。Debug APKは検証用署名であり、本番配布用の署名ではありません。別の環境で再署名されたAPKに更新する場合、以前の試作版のアンインストールが必要になることがあります。
+
+## 実装したソース
+
+- Kotlin / Jetpack Composeの設定画面とAndroidネイティブのアシスタント画面。
+- AGSL RuntimeShaderによる画面周囲の動的発光、SDFの形状融合、波形、独自の半透明光学マテリアル。非対応時のCanvas代替描画。
+- Orb、Edge、Fusionの3モード、ばね物理、状態別の形状変化、描画強度・速度・省電力・低モーション設定。
+- VoiceInteractionService / VoiceInteractionSession、ROLE_ASSISTANTの登録要求、タッチ領域制限（端末依存）。
+- SpeechRecognizerによる実際の音声認識、RMSによる反応、文字入力、TextToSpeech、Motion Lab。
+- マイクの明示的な許可と開始操作。端末内音声認識を既定とし、利用できない場合は手動で切り替えるかテキスト入力を使用。AI推論・画像取得・常時録音は行いません。
+- GitHub Actionsでビルド、ユニットテスト、Lint、APK署名検証、SHA-256生成、成果物アップロード。
+
+## 検証状況と残作業
+
+- 実施済み：純KotlinのMotionModelをJVMでコンパイルして、ばねの収束・反転、音量反応、状態遷移、低モーション、3モード、リセットのセルフテスト。XML/YAML構文検査。
+- 未実施：Android SDKによるコンパイル、Lint、APK生成・署名、Android実機検証、AGSL実機コンパイル、60/90/120Hzでの性能測定、メーカー別のシステムアシスタント・キーボード・タッチ領域の互換性検証。
+- 未完成：実際の背景を屈折させるLiquid Glass、OSウィンドウブラー、FFT、音声出力波形の実測、回答ストリーミング、全画面会話履歴、ジェスチャーによる連続拡大、任意の画面からの表示・IME連携の実機調整、効果音、全設定項目、Macrobenchmark/JankStats等。設定の永続化は初期版ではSharedPreferencesを使用（後続でDataStoreへ移行可能）。
+- AI機能は未接続です。音声・文字の認識結果を表示するだけで、生成AIの回答ではありません。Motion Lab内でのみ人工RMSとテスト回答を表示します。
+- 普通のアプリを起動するプレビューと、OSが提供するアシスタントセッションを区別しています。後者の対応状況は機種やOS設定によります。OS標準のロック画面や通知センターを置き換えません。
+
+## 実機での確認順序
+
+1. 起動 → Motion Lab → Orb / Edge / Fusionを切り替える。
+2. 人工RMSで波形・発光が変化することを確認し、起動・思考・回答・終了を確認する。
+3. マイクの許可 → Ogを起動 → 音声入力。端末内認識がない端末はテキスト入力で試す。
+4. 標準アシスタント登録 → Androidの設定でOganessonを選択 → 他アプリ上で端末固有のアシスタント起動操作を行う。
+5. キーボード表示、バック操作、画面回転、他アプリへの切り替え、終了時のマイク停止を確認する。
