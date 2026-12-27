@@ -51,10 +51,21 @@ class AssistantSessionService : VoiceInteractionSessionService() {
 
 class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteractionSession(sessionContext) {
     private var surface: AssistantSurface? = null
-    override fun onCreate() { super.onCreate(); setTheme(R.style.AssistantTheme) }
+    init { setTheme(R.style.AssistantTheme) }
     override fun onCreateContentView(): View {
         val themed = android.view.ContextThemeWrapper(sessionContext,R.style.AssistantTheme)
-        return AssistantSurface(themed,false,systemFloating=true) { hide() }.also { surface=it }
+        return AssistantSurface(themed,false,systemFloating=true) { hide() }.also {
+            surface=it
+            it.onPanelModeChanged = { expanded ->
+                window?.window?.let { w ->
+                    val wm=sessionContext.getSystemService(WindowManager::class.java)
+                    val blur=expanded && wm?.isCrossWindowBlurEnabled==true
+                    if(blur)w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    else w.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    w.attributes=w.attributes.apply { blurBehindRadius=if(blur)(14*sessionContext.resources.displayMetrics.density).toInt() else 0 }
+                }
+            }
+        }
     }
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args,showFlags)

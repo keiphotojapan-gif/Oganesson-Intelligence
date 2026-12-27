@@ -26,7 +26,7 @@ class MotionModelTest {
     }
     @Test fun stylesAreDistinct() {
         val e=OganessonMotionEngine(); e.settings=MotionSettings(style=MotionStyle.EDGE,reduceMotion=true);e.transition(OgState.LISTENING)
-        assertEquals(0f,e.step(.016f).orb,0f)
+        assertEquals(1f,e.step(.016f).orb,0f)
         e.settings=e.settings.copy(style=MotionStyle.ORB);assertEquals(0f,e.step(.016f).edge,0f)
     }
 }

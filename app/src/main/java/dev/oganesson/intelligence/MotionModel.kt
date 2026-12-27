@@ -7,7 +7,7 @@ enum class MotionStyle { FUSION, ORB, EDGE }
 enum class OgState { IDLE, INVOKING, LISTENING, RECORDING, TRANSCRIBING, THINKING, STREAMING, SPEAKING, FOLLOW_UP, TYPING, EXPANDING, MINIMIZING, SUCCESS, ERROR, CANCELLED, DISMISSING }
 
 data class MotionSettings(
-    val style: MotionStyle = MotionStyle.FUSION,
+    val style: MotionStyle = MotionStyle.ORB,
     val strength: Float = .8f,
     val spread: Float = .55f,
     val speed: Float = 1f,
@@ -53,11 +53,11 @@ class OganessonMotionEngine {
     fun setAudio(level: Float) { this.level = level.coerceIn(0f, 1f) }
     fun step(dt: Float): MotionFrame {
         val active = state != OgState.IDLE && state != OgState.DISMISSING && state != OgState.CANCELLED
-        val panel = state in setOf(OgState.STREAMING, OgState.FOLLOW_UP, OgState.TYPING, OgState.SPEAKING, OgState.EXPANDING, OgState.SUCCESS, OgState.ERROR)
+        val panel = state in setOf(OgState.RECORDING, OgState.TRANSCRIBING, OgState.THINKING, OgState.STREAMING, OgState.FOLLOW_UP, OgState.TYPING, OgState.SPEAKING, OgState.EXPANDING, OgState.SUCCESS, OgState.ERROR)
         val k = 180f * settings.speed.coerceIn(.5f, 2f) * settings.speed.coerceIn(.5f, 2f)
         val a = if (state == OgState.RECORDING || state == OgState.SPEAKING) (level * settings.audioResponse).coerceIn(0f,1f) else 0f
         val edgeTarget = when (settings.style) { MotionStyle.ORB -> 0f; MotionStyle.EDGE -> 1f; MotionStyle.FUSION -> if(state == OgState.INVOKING) .95f else .38f }
-        val orbTarget = if (settings.style == MotionStyle.EDGE && !panel) 0f else 1f
+        val orbTarget = 1f // All styles retain the camera-anchored prism.
         if (settings.reduceMotion) {
             visibility.snap(if(active) 1f else 0f); morph.snap(if(panel) 1f else 0f)
             audio.snap(0f); edge.snap(edgeTarget * .35f); orb.snap(orbTarget)

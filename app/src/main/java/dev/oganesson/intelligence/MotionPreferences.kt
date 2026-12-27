@@ -5,7 +5,7 @@ import android.content.Context
 class MotionPreferences(context: Context) {
     private val p = context.applicationContext.getSharedPreferences("og_motion", Context.MODE_PRIVATE)
     fun load() = MotionSettings(
-        style = runCatching { MotionStyle.valueOf(p.getString("style", "FUSION") ?: "FUSION") }.getOrDefault(MotionStyle.FUSION),
+        style = runCatching { MotionStyle.valueOf(p.getString("style", "ORB") ?: "ORB") }.getOrDefault(MotionStyle.ORB),
         strength = p.getFloat("strength",.8f), spread = p.getFloat("spread",.55f), speed = p.getFloat("speed",1f),
         audioResponse = p.getFloat("audioResponse",1f), glass = p.getFloat("glass",.7f),
         reduceMotion = p.getBoolean("reduceMotion",false), powerSaving = p.getBoolean("powerSaving",false),
