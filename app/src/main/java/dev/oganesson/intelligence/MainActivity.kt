@@ -6,6 +6,9 @@ import android.app.role.RoleManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,9 +42,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         prefs=MotionPreferences(this)
-        if(intent?.action==Intent.ACTION_ASSIST) {
-            startActivity(Intent(this,PreviewActivity::class.java)); finish(); return
-        }
         setContent {
             MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xffb5a0ff),background=Color.Black,surface=Color(0xff101014),onSurface=Color.White)) {
                 SettingsScreen()
@@ -58,11 +58,28 @@ class MainActivity : ComponentActivity() {
     }
     private fun openAssistantSettings() { runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
     private fun preview(lab:Boolean) { startActivity(Intent(this,PreviewActivity::class.java).putExtra("lab",lab)) }
+    private fun launchOverHome() {
+        if(!AssistantVoiceService.isReady(this)) {
+            Toast.makeText(this,"Oganessonを標準デジタルアシスタントに設定してください。",Toast.LENGTH_LONG).show()
+            requestAssistant()
+            return
+        }
+        val app=applicationContext
+        val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if(runCatching { startActivity(home) }.isFailure) {
+            Toast.makeText(this,"ホーム画面を起動できません。システムのアシスタント操作を使用してください。",Toast.LENGTH_LONG).show()
+            return
+        }
+        Handler(Looper.getMainLooper()).postDelayed({
+            if(!AssistantVoiceService.requestSession(app)) Toast.makeText(app,"アシスタントを起動できませんでした。端末の設定を確認してください。",Toast.LENGTH_LONG).show()
+        },400L)
+    }
     @Composable private fun SettingsScreen() {
         var config by remember { mutableStateOf(prefs.load()) }
         val update: (MotionSettings)->Unit = { config=it; prefs.save(it) }
         val tick=refresh
         val assistant=remember(tick) { isAssistant() }
+        val voiceSelected=remember(tick) { AssistantVoiceService.isSelected(this) }
         val mic=remember(tick) { SpeechEngine.hasPermission(this) }
         val local=remember(tick) { SpeechEngine.localAvailable(this) }
         val muted=Color(0xffa1a1aa)
@@ -78,12 +95,14 @@ class MainActivity : ComponentActivity() {
             Text("Oganesson",fontSize=32.sp,fontWeight=FontWeight.Medium,letterSpacing=(-.9f).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
             Text("I N T E L L I G E N C E",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(10.dp))
-            Text("Motion & Interface  ·  0.1.0 alpha01",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+            Text("Motion & Interface  ·  0.1.1 alpha02",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(26.dp))
-            Button(onClick={preview(false)},shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color.Black)) { Text("Og を起動",fontWeight=FontWeight.SemiBold) }
+            Button(onClick={launchOverHome()},shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color.Black)) { Text("ホーム画面で Og を起動",fontWeight=FontWeight.SemiBold) }
             TextButton(onClick={preview(true)},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Motion Lab を開く") }
+            Text("標準アシスタントとして設定した後は、端末のアシスタント起動ジェスチャーや対応する電源ボタン操作で、ほかのアプリ上でもOgを呼び出せます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Section("システム統合")
-            SettingAction("標準アシスタント",if(assistant)"登録済み" else "未登録",if(assistant)"設定" else "登録") { requestAssistant() }
+            SettingAction("標準アシスタント",if(voiceSelected)"システム音声サービス選択済み" else if(assistant)"登録済み / 音声サービス未選択" else "未登録",if(assistant)"設定" else "登録") { requestAssistant() }
+            SettingSwitch("呼び出し時に音声入力","標準アシスタントの呼び出し時だけ、許可済みのマイクを自動で使用します。非表示時は収音しません。",config.autoListenOnInvoke){update(config.copy(autoListenOnInvoke=it))}
             SettingAction("マイク",if(mic)"許可済み" else "未許可",if(mic)"設定" else "許可") { if(mic) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName"))) else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
             Text("端末内音声認識：${if(local)"利用可能" else "未対応またはモデル未導入"}",fontSize=13.sp,color=muted,modifier=Modifier.padding(vertical=8.dp))
             SettingSwitch("端末内音声認識のみ", "OFFにすると端末のシステム音声認識を使用する場合があり、音声が外部へ送信されることがあります。",config.localSpeechOnly) { update(config.copy(localSpeechOnly=it)) }
@@ -103,9 +122,9 @@ class MainActivity : ComponentActivity() {
             SettingSwitch("ハプティクス","操作に端末標準の振動を使用",config.haptics){update(config.copy(haptics=it))}
             TextButton(onClick={update(MotionSettings())}){Text("モーション設定を初期化")}
             Section("端末・プライバシー")
-            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.0-alpha01",fontSize=14.sp,color=muted,lineHeight=22.sp)
+            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.1-alpha02",fontSize=14.sp,color=muted,lineHeight=22.sp)
             Spacer(Modifier.height(12.dp))
-            Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したときだけ起動します。画面録画や他アプリの内容取得は行いません。",fontSize=13.sp,color=muted,lineHeight=21.sp)
+            Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画や他アプリの内容取得は行いません。",fontSize=13.sp,color=muted,lineHeight=21.sp)
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -133,5 +152,26 @@ class PreviewActivity : Activity() {
     }
     @Deprecated("Android legacy back callback") override fun onBackPressed(){surface?.dismiss()?:finish()}
     override fun onStop(){surface?.shutdown();super.onStop(); if(!isChangingConfigurations)finish()}
+    override fun onDestroy(){surface?.shutdown();surface=null;super.onDestroy()}
+}
+
+// Compatibility path for devices that invoke an ACTION_ASSIST activity instead of
+// VoiceInteractionSession. This is translucent, not a privileged system overlay.
+class AssistEntryActivity : Activity() {
+    private var surface: AssistantSurface?=null
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if(AssistantVoiceService.requestSession(this,manualMic=true)) { finish(); return }
+        window.setDecorFitsSystemWindows(false)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setDimAmount(0f)
+        window.statusBarColor=android.graphics.Color.TRANSPARENT
+        window.navigationBarColor=android.graphics.Color.TRANSPARENT
+        surface=AssistantSurface(this,false,systemFloating=true){finish()}.also {setContentView(it);it.open(autoListen=false)}
+    }
+    @Deprecated("Android legacy back callback") override fun onBackPressed(){surface?.dismiss()?:finish()}
+    override fun onStop(){surface?.shutdown();super.onStop();if(!isChangingConfigurations)finish()}
     override fun onDestroy(){surface?.shutdown();surface=null;super.onDestroy()}
 }

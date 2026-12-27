@@ -28,12 +28,12 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Used by both the real VoiceInteractionSession and the local preview. No WebView. */
-class AssistantSurface(context: Context, private val lab: Boolean = false, private val close: () -> Unit) : FrameLayout(context) {
+class AssistantSurface(context: Context, private val lab: Boolean = false, private val systemFloating: Boolean = false, private val close: () -> Unit) : FrameLayout(context) {
     val motion = MotionView(context)
     private val settingsStore = MotionPreferences(context)
     private val handler = Handler(Looper.getMainLooper())
     private val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(16),dp(12),dp(16),dp(12)); isClickable = true; clipToPadding = false }
-    private val heading = text("Og",22,true)
+    private val heading = text("Og",22,true).apply { if(systemFloating) visibility=GONE }
     private val status = text("音声またはテキストで入力",13,false).apply { setTextColor(0xffc6c6d2.toInt()); gravity=Gravity.CENTER }
     private val response = text("",17,false).apply { setTextIsSelectable(true); visibility = GONE; maxLines=6 }
     private val editor = EditText(context).apply {
@@ -45,10 +45,11 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     private val keyboard = control("入力") { showKeyboard() }
     private val speak = control("読上げ") { speakText() }.apply { visibility=GONE }
     private val send = control("送信") { acceptText() }.apply { visibility=GONE }
-    private val expand = control("展開") { expanded = !expanded; applyExpanded() }
+    private val expand = control("展開") { expanded = !expanded; applyExpanded() }.apply { if(systemFloating) visibility=GONE }
     private val end = control("×") { dismiss() }.apply { contentDescription="Og を閉じる" }
     private var expanded = false
     private var alive = false
+    private var pendingAutoListen = false
     private var listening = false
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -74,7 +75,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         scroll.addView(panel,FrameLayout.LayoutParams(-1,-2))
         addView(scroll,LayoutParams(-1,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { leftMargin=dp(12); rightMargin=dp(12) })
         scroll.addOnLayoutChangeListener { v,_,_,_,_,_,_,_,_ -> motion.panelBounds(RectF(v.left.toFloat(),v.top.toFloat(),v.right.toFloat(),v.bottom.toFloat())) }
-        panel.background=glass(28,0xc917171f.toInt())
+        panel.background=glass(28,if(systemFloating) 0xb8202028.toInt() else 0xc917171f.toInt())
         if(lab) setupLab()
         setOnApplyWindowInsetsListener { _,insets ->
             val bars=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -91,7 +92,8 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         val scroll=getChildAt(1) as ScrollView
         val lp=scroll.layoutParams as LayoutParams
         val top=safe.top+dp(if(current in setOf(OgState.INVOKING,OgState.LISTENING,OgState.RECORDING,OgState.THINKING,OgState.TRANSCRIBING,OgState.MINIMIZING)) 114 else 18)
-        val widthLimit=min(dp(500),max(dp(120),width-safe.left-safe.right-dp(24)))
+        val compact=systemFloating && current in setOf(OgState.INVOKING,OgState.LISTENING,OgState.RECORDING,OgState.THINKING,OgState.TRANSCRIBING,OgState.MINIMIZING)
+        val widthLimit=min(dp(if(compact) 252 else 500),max(dp(120),width-safe.left-safe.right-dp(24)))
         val hLimit=max(dp(84),height-top-max(safe.bottom,imeBottom)-dp(if(lab) 210 else 16))
         val h=if(height>0 && (expanded || panel.measuredHeight>hLimit)) hLimit else -2
         if(lp.topMargin!=top||lp.width!=widthLimit||lp.height!=h) {
@@ -105,20 +107,32 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         if(alive && v.visibility==VISIBLE && v.width>0) r.union(Rect(v.left,v.top,v.right,v.bottom))
         return r
     }
-    fun open() {
+    fun open(autoListen: Boolean = false) {
+        if(alive && current!=OgState.DISMISSING) return
         handler.removeCallbacksAndMessages(null)
         activeSettings=settingsStore.load(); motion.settings=activeSettings
+        pendingAutoListen=systemFloating && autoListen && activeSettings.autoListenOnInvoke && SpeechEngine.hasPermission(context)
         alive=true; visibility=VISIBLE; panel.visibility=VISIBLE; panel.alpha=0f; panel.translationY=-dp(8).toFloat()
-        response.visibility=GONE; editor.visibility=GONE; editor.text.clear(); send.visibility=GONE; speak.visibility=GONE; keyboard.visibility=VISIBLE; expand.text="展開"; lastResponse=""; expanded=false
+        response.visibility=GONE; editor.visibility=GONE; editor.text.clear(); send.visibility=GONE; speak.visibility=GONE; keyboard.visibility=VISIBLE; expand.text="展開"; if(systemFloating) expand.visibility=GONE; lastResponse=""; expanded=false
         status.text=if(lab) "Motion Lab / 明示的なテストモード" else "音声またはテキストで入力"
         state(OgState.INVOKING)
         panel.animate().alpha(1f).translationY(0f).setDuration(if(activeSettings.reduceMotion)0L else 260L).start()
-        handler.postDelayed({ if(alive && current==OgState.INVOKING) state(OgState.LISTENING) },if(activeSettings.reduceMotion)0L else 380L)
+        handler.postDelayed({ if(alive && current==OgState.INVOKING) { state(OgState.LISTENING); maybeStartAutoListen() } },if(activeSettings.reduceMotion)0L else 380L)
         requestApplyInsets()
     }
     private fun state(next: OgState) { current=next; motion.state(next); updateLayout() }
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if(hasWindowFocus) maybeStartAutoListen()
+    }
+    private fun maybeStartAutoListen() {
+        if(pendingAutoListen && alive && hasWindowFocus() && current==OgState.LISTENING) {
+            pendingAutoListen=false; beginSpeech()
+        }
+    }
     private fun showKeyboard() {
         if(!alive) return
+        pendingAutoListen=false
         stopSpeech(); editor.visibility=VISIBLE; send.visibility=VISIBLE; keyboard.visibility=GONE
         state(OgState.TYPING); status.text="テキスト入力 / AI推論未接続"
         editor.requestFocus(); editor.post { if(alive) (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(editor,InputMethodManager.SHOW_IMPLICIT) }
@@ -131,11 +145,12 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     }
     private fun showResult(value:String,label:String) {
         if(!alive) return
-        lastResponse=value; response.text=value; response.visibility=VISIBLE; speak.visibility=VISIBLE; status.text="$label\nPhase 01：AIによる回答ではありません"; state(OgState.FOLLOW_UP)
+        lastResponse=value; response.text=value; response.visibility=VISIBLE; speak.visibility=VISIBLE; expand.visibility=VISIBLE; status.text="$label\nPhase 01：AIによる回答ではありません"; state(OgState.FOLLOW_UP)
     }
     private fun applyExpanded() { expand.text=if(expanded)"縮小" else "展開"; state(if(expanded)OgState.EXPANDING else OgState.FOLLOW_UP); updateLayout() }
     private fun beginSpeech() {
         if(!alive) return
+        pendingAutoListen=false
         if(listening){ runCatching { recognizer?.stopListening() }; return }
         if(!SpeechEngine.hasPermission(context)) { error("マイク権限がありません。Oganessonの設定画面で許可してください。") ; return }
         hideKeyboard(); editor.visibility=GONE; send.visibility=GONE; keyboard.visibility=VISIBLE; tts?.stop(); stopSpeech()
@@ -182,7 +197,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         handler.postDelayed({ shutdown(); close() },if(activeSettings.reduceMotion)0L else 340L)
     }
     fun shutdown() {
-        alive=false; handler.removeCallbacksAndMessages(null); panel.animate().cancel(); stopSpeech(); tts?.stop(); tts?.shutdown(); tts=null; ttsReady=false; motion.halt(); visibility=GONE
+        alive=false; pendingAutoListen=false; handler.removeCallbacksAndMessages(null); panel.animate().cancel(); stopSpeech(); tts?.stop(); tts?.shutdown(); tts=null; ttsReady=false; motion.halt(); visibility=GONE
     }
     override fun onDetachedFromWindow() { shutdown(); super.onDetachedFromWindow() }
     private fun setupLab() {

@@ -16,7 +16,8 @@ data class MotionSettings(
     val reduceMotion: Boolean = false,
     val powerSaving: Boolean = false,
     val haptics: Boolean = true,
-    val localSpeechOnly: Boolean = true
+    val localSpeechOnly: Boolean = true,
+    val autoListenOnInvoke: Boolean = false
 )
 
 class SpringValue(initial: Float = 0f) {

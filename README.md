@@ -53,3 +53,7 @@ gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 3. マイクの許可 → Ogを起動 → 音声入力。端末内認識がない端末はテキスト入力で試す。
 4. 標準アシスタント登録 → Androidの設定でOganessonを選択 → 他アプリ上で端末固有のアシスタント起動操作を行う。
 5. キーボード表示、バック操作、画面回転、他アプリへの切り替え、終了時のマイク停止を確認する。
+
+## 0.1.1 Alpha 02 — System floating assistant
+
+Select Oganesson Intelligence under Android's default digital assistant settings. Grant microphone access if you want speech recognition. Use your device's assistant gesture or supported button shortcut directly from Home or another app. The settings button opens the launcher and requests the active VoiceInteractionService session rather than a fullscreen preview. The session uses a transparent window, zero dim, and a limited touchable region; the optional ACTION_ASSIST activity is a translucent compatibility fallback and does not guarantee touch-through. The assistant remains system-managed while selected, not an always-recording process. Optional auto-listen runs only when the real session is explicitly invoked, focused and microphone permission is granted. No SYSTEM_ALERT_WINDOW, AccessibilityService, screenshot or background recording permission is required. Close using Back or ×. Motion Lab remains the explicit full-screen test UI. OEM assistant gestures, cross-app touch routing, transparency, and microphone behavior require real-device testing. AI inference is still not connected.
