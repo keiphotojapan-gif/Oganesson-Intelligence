@@ -13,7 +13,7 @@ import kotlin.math.min
 
 /** Original AGSL implementation. Sample real pixels if Android supplies an authorized
  * screenshot, or a local optical field otherwise. No screen capture is done here. */
-class RefractiveOptics(private val snapshot:Bitmap?,private val testPattern:Boolean) {
+class RefractiveOptics(private val snapshot:Bitmap?) {
     private val program=runCatching{RuntimeShader(SOURCE)}.onFailure{Log.w("OgOptics","AGSL compilation failed; using Backdrop source fallback",it)}.getOrNull()
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var failed=false
@@ -27,7 +27,7 @@ class RefractiveOptics(private val snapshot:Bitmap?,private val testPattern:Bool
         val shader=program?:return false
         if(failed||!canvas.isHardwareAccelerated||width<1f||height<1f)return false
         return try {
-            val source=if(validImage&&snapshot!=null)1f else if(testPattern)2f else 0f
+            val source=if(validImage&&snapshot!=null)1f else 0f
             shader.setFloatUniform("uSize",width,height)
             shader.setFloatUniform("uOrigin",frame.screenX,frame.screenY)
             shader.setFloatUniform("uDisplay",frame.screenWidth.coerceAtLeast(1).toFloat(),frame.screenHeight.coerceAtLeast(1).toFloat())
@@ -86,15 +86,6 @@ float3 internalField(float2 p){
     return clamp(base+light*uStrength,0.0,1.0);
 }
 half4 sampleSource(float2 p){
-    if(uMode>1.5){
-        // Synthetic test chart, only in Motion Lab. Not a wallpaper capture.
-        float2 q=(uOrigin+p)/(24.0*uDp);
-        float2 cell=floor(q);
-        float check=mod(cell.x+cell.y,2.0);
-        float line=max(step(.94,fract(q.x)),step(.94,fract(q.y)));
-        float3 c=mix(float3(.08,.12,.18),float3(.43,.54,.65),check);
-        return half4(half3(mix(c,float3(.92),line*.9)),1.0);
-    }
     if(uMode>.5){
         float2 q=(uOrigin+p)*uImage/max(uDisplay,float2(1.0));
         q=clamp(q,float2(.5),max(float2(.5),uImage-float2(.5)));

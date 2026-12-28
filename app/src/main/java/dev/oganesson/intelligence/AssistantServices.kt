@@ -8,6 +8,8 @@ import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
@@ -62,6 +64,17 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
     private var surface: AssistantSurface? = null
     private val compositionOwner=AssistantCompositionOwner()
     private var acceptSnapshot=false
+    private var sessionVisible=false
+    private val snapshotHandler=Handler(Looper.getMainLooper())
+    private val snapshotTimeout=Runnable {
+        if(acceptSnapshot){
+            acceptSnapshot=false
+            AssistBackdropDiagnostics.set(sessionContext,AssistBackdropStatus.TIMEOUT)
+        }
+    }
+    private fun closeSnapshotRequest(){
+        acceptSnapshot=false;sessionVisible=false;snapshotHandler.removeCallbacks(snapshotTimeout)
+    }
     init { setTheme(R.style.AssistantTheme) }
     override fun onCreateContentView(): View {
         val themed = android.view.ContextThemeWrapper(sessionContext,R.style.AssistantTheme)
@@ -81,9 +94,22 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
     override fun onShow(args: Bundle?, showFlags: Int) {
         window?.window?.decorView?.let { compositionOwner.install(it) }
         compositionOwner.start()
-        acceptSnapshot=MotionPreferences(sessionContext).load().assistGlassSnapshot &&
-            (showFlags and SHOW_WITH_SCREENSHOT)!=0 && (userDisabledShowContext and SHOW_WITH_SCREENSHOT)==0
-        surface?.setGlassSnapshot(null)
+        // Never replace the already displayed image with a second capture of our UI.
+        val firstShow=!sessionVisible
+        if(firstShow){
+            val initial=AssistBackdropPolicy.initial(
+                MotionPreferences(sessionContext).load().assistGlassSnapshot,
+                (showFlags and SHOW_WITH_SCREENSHOT)!=0,
+                (userDisabledShowContext and SHOW_WITH_SCREENSHOT)!=0
+            )
+            AssistBackdropDiagnostics.set(sessionContext,initial)
+            acceptSnapshot=initial==AssistBackdropStatus.WAITING
+            sessionVisible=true
+            if(acceptSnapshot)snapshotHandler.postDelayed(snapshotTimeout,2500L)
+        }else{
+            acceptSnapshot=false
+            snapshotHandler.removeCallbacks(snapshotTimeout)
+        }
         super.onShow(args,showFlags)
         window?.window?.let { w ->
             compositionOwner.install(w.decorView)
@@ -115,13 +141,21 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
     }
     override fun onHandleScreenshot(screenshot:Bitmap?) {
         super.onHandleScreenshot(screenshot)
-        if(acceptSnapshot&&MotionPreferences(sessionContext).load().assistGlassSnapshot){
-            // One system-provided frame, no persistence, transmission, OCR or AI use.
-            surface?.setGlassSnapshot(screenshot)
+        if(!sessionVisible||!acceptSnapshot)return
+        acceptSnapshot=false;snapshotHandler.removeCallbacks(snapshotTimeout)
+        if(!MotionPreferences(sessionContext).load().assistGlassSnapshot){
+            AssistBackdropDiagnostics.set(sessionContext,AssistBackdropStatus.OFF);return
         }
+        if((userDisabledShowContext and SHOW_WITH_SCREENSHOT)!=0){
+            AssistBackdropDiagnostics.set(sessionContext,AssistBackdropStatus.SYSTEM_DISABLED);return
+        }
+        // One system-provided frame, no persistence, transmission, OCR or AI use.
+        val accepted=surface?.setGlassSnapshot(screenshot)==true
+        AssistBackdropDiagnostics.set(sessionContext,
+            if(accepted)AssistBackdropStatus.RECEIVED else AssistBackdropStatus.NO_IMAGE)
     }
-    override fun onHide() { acceptSnapshot=false;surface?.shutdown();compositionOwner.stop();super.onHide() }
-    override fun onDestroy() { acceptSnapshot=false;surface?.shutdown();surface=null;compositionOwner.destroy();super.onDestroy() }
-    override fun onBackPressed() { surface?.dismiss() ?: hide() }
-    override fun onCloseSystemDialogs() { acceptSnapshot=false;surface?.shutdown(); hide() }
+    override fun onHide() { closeSnapshotRequest();surface?.shutdown();compositionOwner.stop();super.onHide() }
+    override fun onDestroy() { closeSnapshotRequest();surface?.shutdown();surface=null;compositionOwner.destroy();super.onDestroy() }
+    override fun onBackPressed() { acceptSnapshot=false;snapshotHandler.removeCallbacks(snapshotTimeout);surface?.dismiss() ?: hide() }
+    override fun onCloseSystemDialogs() { closeSnapshotRequest();surface?.shutdown(); hide() }
 }

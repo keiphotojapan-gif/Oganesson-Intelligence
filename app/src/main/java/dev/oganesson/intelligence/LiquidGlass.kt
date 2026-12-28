@@ -65,18 +65,16 @@ import com.kyant.backdrop.effects.vibrancy
 /** Only accept an aspect-matched full-display assist snapshot; a task-only or
  * rotated image cannot be aligned reliably. No file or network operations. */
 private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
-    if(image==null||image.isRecycled||frame.screenWidth<=0||frame.screenHeight<=0)return false
-    val imageRatio=image.width.toFloat()/image.height.coerceAtLeast(1)
-    val displayRatio=frame.screenWidth.toFloat()/frame.screenHeight
-    return abs(imageRatio/displayRatio-1f)<.025f
+    if(image==null||image.isRecycled)return false
+    return AssistBackdropPolicy.matchesDisplay(image.width,image.height,frame.screenWidth,frame.screenHeight)
 }
 
 /** Backdrop source contains actual spatial optical detail rather than a transparent fill.
  * For real screenshots use the original display coordinate system. The AGSL field already
  * samples displaced RGB channels; Backdrop adds a second, bounded edge lens and scattering. */
-@Composable private fun rememberPrismEnvironment(frame:GlassMotionFrame,snapshot:Bitmap?,testPattern:Boolean):Backdrop {
+@Composable private fun rememberPrismEnvironment(frame:GlassMotionFrame,snapshot:Bitmap?):Backdrop {
     val live=rememberUpdatedState(frame)
-    val optics=remember(snapshot,testPattern){RefractiveOptics(snapshot,testPattern)}
+    val optics=remember(snapshot){RefractiveOptics(snapshot)}
     val image=remember(snapshot){snapshot?.takeUnless{it.isRecycled}?.asImageBitmap()}
     val density=LocalDensity.current.density
     return rememberCanvasBackdrop {
@@ -90,14 +88,6 @@ private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
                 drawImage(image=image,srcOffset=IntOffset.Zero,srcSize=IntSize(image.width,image.height),
                     dstOffset=IntOffset(-f.screenX.roundToInt(),-f.screenY.roundToInt()),
                     dstSize=IntSize(f.screenWidth,f.screenHeight),filterQuality=FilterQuality.Medium)
-            }else if(testPattern){
-                val step=24.dp.toPx()
-                val columns=(size.width/step).toInt()+2
-                val rows=(size.height/step).toInt()+2
-                for(x in 0 until columns)for(y in 0 until rows){
-                    drawRect(if((x+y)%2==0)Color(0xFF283746)else Color(0xFF8294A5),
-                        topLeft=Offset(x*step,y*step),size=androidx.compose.ui.geometry.Size(step,step))
-                }
             }else{
                 val m=f.morph.coerceIn(0f,1f)
                 drawRect(Brush.verticalGradient(0f to Color.Black,.29f to Color.Black,
@@ -120,7 +110,7 @@ private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
     }
 }
 
-@Composable private fun MotionGlass(frame:GlassMotionFrame,snapshot:Bitmap?,testPattern:Boolean){
+@Composable private fun MotionGlass(frame:GlassMotionFrame,snapshot:Bitmap?){
     val density=LocalDensity.current
     val m=frame.morph.coerceIn(0f,1f)
     val v=frame.visibility.coerceIn(0f,1f)
@@ -129,13 +119,13 @@ private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
     val minSide=min(frame.width,frame.height).coerceAtLeast(1f)
     val radiusPx=((1f-m)*minSide*.49f+m*with(density){31.dp.toPx()}).coerceIn(0f,minSide*.5f)
     val shape=RoundedCornerShape(with(density){radiusPx.toDp()})
-    val environment=rememberPrismEnvironment(frame,snapshot,testPattern)
+    val environment=rememberPrismEnvironment(frame,snapshot)
     val material=Modifier.drawBackdrop(
         backdrop=environment,shape={shape},
         effects={
             vibrancy()
             // Small blur preserves visibly warped edges instead of smearing them away.
-            blur((if(captured||testPattern)(1.5f+3.5f*m) else (.40f+.8f*m)).dp.toPx())
+            blur((if(captured)(1.5f+3.5f*m) else (.40f+.8f*m)).dp.toPx())
             val optical=(.65f+.35f*amount)*v
             lens(min(radiusPx*.86f,(12f+7f*m).dp.toPx()*optical),
                 min(minSide*.63f,(16f+11f*m+5f*frame.audio).dp.toPx()*optical),
@@ -148,7 +138,7 @@ private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
             drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha=upper),
                 .27f to Color.Black.copy(alpha=upper*.95f),
                 .43f to Color.Transparent,1f to Color.Transparent))
-            drawRect(Color.Black.copy(alpha=if(captured||testPattern).13f*m else .05f*m))
+            drawRect(Color.Black.copy(alpha=if(captured).13f*m else .05f*m))
             if(size.width>2f&&size.height>2f){
                 val rimAlpha=(.23f+.22f*amount+.08f*frame.audio).coerceIn(0f,.6f)
                 val rim=Brush.verticalGradient(0f to Color.White.copy(alpha=rimAlpha*.62f),
@@ -167,16 +157,17 @@ private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
 
 /** Never labels the actual launcher as refracted unless a matching screenshot was received.
  * Motion Lab uses an explicit synthetic chart for the optics test. */
-class GlassPanelHost(context:Context,private val testPattern:Boolean=false):FrameLayout(context) {
+class GlassPanelHost(context:Context):FrameLayout(context) {
     private var frame by mutableStateOf<GlassMotionFrame?>(null)
     private var capturedBitmap by mutableStateOf<Bitmap?>(null)
+    private var testBitmap by mutableStateOf<Bitmap?>(null)
     private var ready=false
     private val compose=ComposeView(context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         setContent {
             SideEffect{ready=true}
             Box(Modifier.fillMaxSize()){
-                frame?.let{if(it.visibility>.003f)MotionGlass(it,capturedBitmap,testPattern)}
+                frame?.let{if(it.visibility>.003f)MotionGlass(it,capturedBitmap?:testBitmap)}
             }
         }
     }
@@ -188,18 +179,26 @@ class GlassPanelHost(context:Context,private val testPattern:Boolean=false):Fram
     // Reduce Motion controls animation in MotionModel; it must not silently remove the material.
     fun configure(@Suppress("UNUSED_PARAMETER") settings:MotionSettings){ /* Motion settings are applied by MotionView. */ }
     fun setSnapshot(bitmap:Bitmap?){capturedBitmap=bitmap?.takeUnless{it.isRecycled}}
+    fun setTestImage(bitmap:Bitmap?){if(testBitmap!==bitmap)testBitmap=bitmap}
+    fun rejectIncompatibleImage(current:GlassMotionFrame):Boolean{
+        val image=capturedBitmap?:return false
+        if(current.screenWidth<=0||current.screenHeight<=0)return false
+        if(matchesDisplay(image,current))return false
+        capturedBitmap=null
+        return true
+    }
     fun sourceDescription():String=when {
         frame?.let{matchesDisplay(capturedBitmap,it)}==true->"authorized snapshot (single frame)"
-        testPattern->"Motion Lab test chart"
+        frame?.let{matchesDisplay(testBitmap,it)}==true->"Motion Lab image (same sampler)"
         else->"local optical field; no launcher pixels"
     }
     fun present(next:GlassMotionFrame?):Boolean{
         val available=ready&&isAttachedToWindow&&isHardwareAccelerated&&width>0&&height>0
         frame=if(available)next else null
-        if(next==null)capturedBitmap=null
+        if(next==null){capturedBitmap=null;testBitmap=null}
         return available&&next!=null
     }
-    override fun onDetachedFromWindow(){frame=null;capturedBitmap=null;ready=false;super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){frame=null;capturedBitmap=null;testBitmap=null;ready=false;super.onDetachedFromWindow()}
 }
 
 /** VoiceInteractionSession has no ComponentActivity lifecycle. Supply real view-tree owners. */

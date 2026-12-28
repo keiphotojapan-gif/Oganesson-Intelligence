@@ -43,7 +43,8 @@ import kotlin.math.min
 /** Used by both the real VoiceInteractionSession and the local preview. No WebView. */
 class AssistantSurface(context: Context, private val lab: Boolean = false, private val systemFloating: Boolean = false, private val close: () -> Unit) : FrameLayout(context) {
     val motion = MotionView(context)
-    private val glassHost=GlassPanelHost(context,lab)
+    private val glassHost=GlassPanelHost(context)
+    private val opticalTestChart=if(lab)OpticalTestChart(context)else null
     private val cameraCover=CameraCoverView(context)
     private val scrollView=ScrollView(context).apply { isFillViewport=false;clipToPadding=false;isVerticalScrollBarEnabled=false }
     private val settingsStore = MotionPreferences(context)
@@ -98,6 +99,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     init {
         setBackgroundColor(Color.TRANSPARENT)
         clipChildren=false
+        opticalTestChart?.let { addView(it,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT)) }
         addView(motion, LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         addView(glassHost,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         addView(cameraCover,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
@@ -110,6 +112,14 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
             if(frame!=null&&!isCompact()){
                 val t=((frame.morph-.24f)/.54f).coerceIn(0f,1f)
                 panel.alpha=t*t*(3f-2f*t)*frame.visibility
+            }
+            if(frame!=null&&opticalTestChart!=null){
+                val chart=opticalTestChart.source(frame.screenWidth,frame.screenHeight)
+                glassHost.setTestImage(chart)
+            }
+            if(frame!=null&&systemFloating){
+                val rejected=glassHost.rejectIncompatibleImage(frame)
+                if(rejected)AssistBackdropDiagnostics.set(context,AssistBackdropStatus.INCOMPATIBLE)
             }
             glassHost.present(frame)
         }
@@ -146,7 +156,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     private fun thinFill(radius:Int,color:Int)=GradientDrawable().apply { cornerRadius=dp(radius).toFloat();setColor(color) }
     private fun glass(radius: Int, color: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(color,Color.argb(Color.alpha(color),0,0,0))).apply { cornerRadius=dp(radius).toFloat(); setStroke(dp(1),0x3fffffff) }
     private fun control(label: String, action: () -> Unit) = text(label,12,true).apply { gravity=Gravity.CENTER; isClickable=true; isFocusable=true; background=thinFill(20,0x992C2C2E.toInt()); setOnClickListener { if(activeSettings.haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); action() } }
-    private fun isCompact() = !lab && current in setOf(OgState.IDLE,OgState.INVOKING,OgState.LISTENING,OgState.MINIMIZING,OgState.DISMISSING,OgState.CANCELLED)
+    private fun isCompact() = current in setOf(OgState.IDLE,OgState.INVOKING,OgState.LISTENING,OgState.MINIMIZING,OgState.DISMISSING,OgState.CANCELLED)
     private fun updateLayout() {
         if(width<=0)return
         val scroll=scrollView
@@ -176,8 +186,11 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         if(alive&&v.visibility==VISIBLE&&v.width>0)r.union(Rect(v.left,v.top,v.right,v.bottom))
         return r
     }
-    fun setGlassSnapshot(bitmap:Bitmap?){
-        glassHost.setSnapshot(if(alive&&activeSettings.assistGlassSnapshot)bitmap else null)
+    fun setGlassSnapshot(bitmap:Bitmap?):Boolean {
+        val allowed=alive&&current!=OgState.DISMISSING&&activeSettings.assistGlassSnapshot
+        val accepted=if(allowed)bitmap?.takeUnless{it.isRecycled||it.width<=0||it.height<=0} else null
+        glassHost.setSnapshot(accepted)
+        return accepted!=null
     }
     fun open(autoListen: Boolean = false) {
         if(alive && current!=OgState.DISMISSING) return
@@ -186,7 +199,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         pendingAutoListen=systemFloating && autoListen && activeSettings.autoListenOnInvoke && SpeechEngine.hasPermission(context)
         waveform.setLevel(0f);timer.text="Og";lastPanelMode=false
         alive=true; visibility=VISIBLE; panel.visibility=VISIBLE; panel.alpha=0f; panel.translationY=0f
-        response.visibility=GONE; editor.visibility=GONE; editor.text.clear(); send.visibility=GONE; speak.visibility=GONE; keyboard.visibility=VISIBLE; expand.text="展開"; if(systemFloating) expand.visibility=GONE; lastResponse=""; expanded=false;speechSetup.visibility=GONE;systemSpeech.visibility=GONE
+        response.visibility=GONE; editor.visibility=GONE; editor.text.clear(); send.visibility=GONE; speak.visibility=GONE; keyboard.visibility=VISIBLE; expand.text="展開"; expand.visibility=GONE; lastResponse=""; expanded=false;speechSetup.visibility=GONE;systemSpeech.visibility=GONE
         status.text=if(lab) "Motion Lab / 明示的なテストモード" else "音声またはテキストで入力"
         state(OgState.INVOKING)
         handler.postDelayed({ if(alive && current==OgState.INVOKING) { state(OgState.LISTENING); maybeStartAutoListen() } },if(activeSettings.reduceMotion)0L else 380L)
