@@ -22,6 +22,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.lerp
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.min
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
@@ -44,54 +52,111 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 
-/** Only the app-owned local optical environment is sampled in a system session.
- * Never imply that another application's compositor buffers are available to Compose. */
-@Composable private fun rememberPrismEnvironment(): Backdrop = rememberCanvasBackdrop {
-    drawRect(Brush.verticalGradient(listOf(
-        Color(0x33080A0E), Color(0x554F535B), Color(0x337C8088), Color(0x22595D64)
-    )))
+/** A live optical environment, sampled by Kyant Backdrop throughout the motion.
+ * This texture is generated locally, not captured from other apps. The colored
+ * caustic is inside the prism; the outer glass is deliberately monochrome. */
+@Composable private fun rememberPrismEnvironment(frame:GlassMotionFrame):Backdrop {
+    val live=rememberUpdatedState(frame)
+    return rememberCanvasBackdrop {
+        val f=live.value
+        val m=f.morph.coerceIn(0f,1f)
+        val upper=OgPalette.Base
+        val silver=lerp(Color(0xFFD6D6D9),OgPalette.Elevated,m)
+        val mid=lerp(Color(0xFF5B5B60),OgPalette.Base,m)
+        drawRect(Brush.verticalGradient(0f to upper,.36f to upper,.58f to mid,1f to silver))
+        val gain=(1f-m)*f.strength.coerceIn(0f,1f)
+        if(gain>.005f&&size.width>0f&&size.height>0f){
+            val w=size.width;val h=size.height
+            val amplitude=(.018f+.075f*f.audio)*h
+            val phase=f.phase*2.4f
+            val band=(.014f+.013f*f.audio)*h
+            val colors=listOf(Color(0xFFFFB976),Color(0xFFF9F7EC),Color(0xFFEFFFFF),Color(0xFF9DD9FF))
+            // A continuously moving internal light sheet, refracted by drawBackdrop below.
+            for(i in colors.indices){
+                val path=Path()
+                val shift=(i-1.5f)*band*.64f
+                for(j in 0..32){
+                    val u=j/32f
+                    val taper=sin(u*Math.PI).toFloat()
+                    val x=w*(.09f+.82f*u)
+                    val y=h*.53f+sin(u*6.283185f+phase)*amplitude*taper+shift*taper
+                    if(j==0)path.moveTo(x,y)else path.lineTo(x,y)
+                }
+                drawPath(path,colors[i].copy(alpha=(gain*(if(i==1||i==2).92f else .42f)).coerceIn(0f,1f)),
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(width=maxOf(1f,band),cap=androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+        }
+    }
 }
 
-@Composable fun RegularGlassPanel(modifier: Modifier = Modifier, intensity: Float = .7f, reduced: Boolean = false) {
-    val environment=rememberPrismEnvironment()
-    val amount=intensity.coerceIn(0f,1f)
-    val material=if(reduced) {
-        modifier.clip(RoundedCornerShape(31.dp)).background(Color(0xF21C1C20))
-    } else {
-        modifier.drawBackdrop(
+/** The glass itself moves, grows, contracts and changes optical thickness.
+ * No end-of-transition substitution or static rectangular target surface. */
+@Composable private fun MotionGlass(frame:GlassMotionFrame,reduced:Boolean){
+    val density=LocalDensity.current
+    val m=frame.morph.coerceIn(0f,1f)
+    val v=frame.visibility.coerceIn(0f,1f)
+    val amount=frame.glass.coerceIn(0f,1f)
+    val minSide=min(frame.width,frame.height).coerceAtLeast(1f)
+    val radiusPx=((1f-m)*minSide*.49f+m*with(density){31.dp.toPx()}).coerceIn(0f,minSide*.5f)
+    val radius=with(density){radiusPx.toDp()}
+    val shape=RoundedCornerShape(radius)
+    val environment=rememberPrismEnvironment(frame)
+    val material=if(reduced){
+        Modifier.clip(shape).background(lerp(OgPalette.Base,OgPalette.Elevated,m))
+    }else{
+        Modifier.drawBackdrop(
             backdrop=environment,
-            shape={RoundedCornerShape(31.dp)},
+            shape={shape},
             effects={
-                vibrancy()
-                blur((8f+4f*amount).dp.toPx())
-                lens((14f+6f*amount).dp.toPx(),(18f+10f*amount).dp.toPx())
+                // Apple: larger morphs get richer lensing and scattering. Kyant:
+                // blur before lens; height <= corner radius; amount <= min dimension.
+                blur(((1.6f+8f*m)*(.55f+.45f*amount)).dp.toPx())
+                lens(
+                    min(radiusPx*.80f,(5f+15f*m+4f*frame.audio).dp.toPx()*amount*v),
+                    min(minSide*.72f,(9f+21f*m+8f*frame.audio).dp.toPx()*amount*v),
+                    depthEffect=true,chromaticAberration=false
+                )
             },
-            onDrawSurface={drawRect(Color(0xD0141519).copy(alpha=.75f+.09f*(1f-amount)))}
+            onDrawSurface={
+                drawRect(OgPalette.Base.copy(alpha=(.035f+.30f*m).coerceIn(0f,1f)))
+            }
         )
     }
-    Box(material)
+    Box(
+        Modifier.absoluteOffset{IntOffset(frame.left.roundToInt(),frame.top.roundToInt())}
+            .requiredSize(with(density){frame.width.coerceAtLeast(1f).toDp()},with(density){frame.height.coerceAtLeast(1f).toDp()})
+            .graphicsLayer{alpha=v}
+            .then(material)
+    )
 }
 
-/** Decorative view only, with no hit targets or additional accessibility nodes. */
+/** Full-sized host, but only the animated prism's bounded region has a render effect.
+ * The original AGSL/Canvas remains available if Compose has not attached. */
 class GlassPanelHost(context:Context):FrameLayout(context) {
-    private var intensity by mutableFloatStateOf(.7f)
+    private var frame by mutableStateOf<GlassMotionFrame?>(null)
     private var reduced by mutableStateOf(false)
+    private var ready=false
     private val compose=ComposeView(context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-        setContent { RegularGlassPanel(Modifier.fillMaxSize(),intensity,reduced) }
+        setContent {
+            SideEffect{ready=true}
+            Box(Modifier.fillMaxSize()){
+                frame?.let{if(it.visibility>.003f)MotionGlass(it,reduced)}
+            }
+        }
     }
     init {
-        isClickable=false;isFocusable=false
+        isClickable=false;isFocusable=false;clipChildren=false;clipToPadding=false
         importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(compose,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
-        alpha=0f
     }
-    fun configure(settings:MotionSettings){intensity=settings.glass;reduced=settings.reduceMotion||settings.powerSaving}
-    fun blend(value:Float):Float {
-        val next=if(isAttachedToWindow&&isHardwareAccelerated&&width>0&&height>0)value.coerceIn(0f,1f)else 0f
-        if(alpha!=next && (kotlin.math.abs(alpha-next)>.002f||next==0f||next==1f))alpha=next
-        return alpha
+    fun configure(settings:MotionSettings){reduced=settings.powerSaving||settings.reduceMotion}
+    fun present(next:GlassMotionFrame?):Boolean{
+        val available=ready&&isAttachedToWindow&&isHardwareAccelerated&&width>0&&height>0&&!reduced
+        frame=if(available)next else null
+        return available&&next!=null
     }
+    override fun onDetachedFromWindow(){frame=null;ready=false;super.onDetachedFromWindow()}
 }
 
 /** VoiceInteractionSession has no ComponentActivity lifecycle. Supply real view-tree owners. */
@@ -117,10 +182,10 @@ class AssistantCompositionOwner:SavedStateRegistryOwner {
 /** One glass functional layer. The controls on it are thin, unglazed content. */
 @Composable fun GlassActionDock(backdrop:Backdrop,onLaunch:()->Unit,onLab:()->Unit,reduced:Boolean,modifier:Modifier=Modifier) {
     val shape=RoundedCornerShape(32.dp)
-    val material=if(reduced)Modifier.clip(shape).background(Color(0xF229292E))else Modifier.drawBackdrop(
+    val material=if(reduced)Modifier.clip(shape).background(OgPalette.Tertiary)else Modifier.drawBackdrop(
         backdrop=backdrop,shape={shape},
         effects={vibrancy();blur(12.dp.toPx());lens(16.dp.toPx(),24.dp.toPx())},
-        onDrawSurface={drawRect(Color(0xB325252A))}
+        onDrawSurface={drawRect(OgPalette.Elevated.copy(alpha=.78f))}
     )
     Row(modifier.then(material).heightIn(min=66.dp).padding(5.dp),
         verticalAlignment=Alignment.CenterVertically,
@@ -150,9 +215,9 @@ class AssistantCompositionOwner:SavedStateRegistryOwner {
     val pressed by source.collectIsPressedAsState()
     val dragged by source.collectIsDraggedAsState()
     val active=(pressed||dragged)&&!reduced
-    val backdrop=rememberCanvasBackdrop { drawRect(Brush.horizontalGradient(listOf(Color(0xFF85858C),Color(0xFF34343A)))) }
+    val backdrop=rememberCanvasBackdrop { drawRect(Brush.horizontalGradient(listOf(OgPalette.Gray,OgPalette.Tertiary))) }
     val scale by animateFloatAsState(if(active)1.13f else 1f,if(reduced)snap() else spring(stiffness=600f),label="sliderThumb")
-    val colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=Color(0xFFE7E7EA),inactiveTrackColor=Color(0xFF34343A))
+    val colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=OgPalette.Label,inactiveTrackColor=OgPalette.Tertiary)
     Slider(value=value,onValueChange=onValueChange,valueRange=valueRange,interactionSource=source,
         colors=colors,modifier=Modifier.fillMaxWidth(),
         thumb={
@@ -171,9 +236,9 @@ class AssistantCompositionOwner:SavedStateRegistryOwner {
     val pressed by source.collectIsPressedAsState()
     val active=pressed&&!reduced
     val fraction by animateFloatAsState(if(checked)1f else 0f,if(reduced)snap() else spring(stiffness=500f),label="togglePosition")
-    val backdrop=rememberCanvasBackdrop{drawRect(if(checked)Color(0xFF34C759)else Color(0xFF55555C))}
+    val backdrop=rememberCanvasBackdrop{drawRect(if(checked)OgPalette.Successelse OgPalette.Gray)}
     Box(Modifier.size(56.dp,48.dp).toggleable(value=checked,interactionSource=source,indication=null,role=Role.Switch,onValueChange=onCheckedChange),contentAlignment=Alignment.CenterStart) {
-        Box(Modifier.size(52.dp,30.dp).clip(CircleShape).background(if(checked)Color(0xFF34C759)else Color(0xFF414148)))
+        Box(Modifier.size(52.dp,30.dp).clip(CircleShape).background(if(checked)OgPalette.Successelse OgPalette.Tertiary))
         val thumb=if(active)Modifier.drawBackdrop(backdrop=backdrop,shape={CircleShape},effects={blur(2.dp.toPx());lens(5.dp.toPx(),9.dp.toPx())},onDrawSurface={drawRect(Color.White.copy(alpha=.76f))})
             else Modifier.clip(CircleShape).background(Color.White)
         Box(Modifier.offset(x=(2+22*fraction).dp).size(26.dp).then(thumb))

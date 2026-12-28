@@ -34,15 +34,16 @@ class MotionView(context: Context) : View(context) {
     private val raster = RectF()
     private val d = resources.displayMetrics.density
     var onDiagnostics: ((String) -> Unit)? = null
-    var onGlassBlend: ((Float)->Float)? = null
+    var onGlassFrame: ((GlassMotionFrame?)->Boolean)? = null
+    private var glassActive=false
     var settings: MotionSettings
         get() = engine.settings
         set(value) { engine.settings = value; invalidate() }
-    val rendererName: String get() = if(shader == null || gpuFailed) "Prism Canvas" else "Prism AGSL"
+    val rendererName: String get() = if(glassActive)"Backdrop live motion" else if(shader == null || gpuFailed) "Prism Canvas" else "Prism AGSL"
     fun state(next: OgState) { engine.transition(next); running = true; invalidate() }
     fun amplitude(value: Float) { engine.setAudio(value) }
     fun panelBounds(rect: RectF) { if(panel!=rect){panel.set(rect);invalidate()} }
-    fun halt() { onGlassBlend?.invoke(0f);running=false; engine.reset(); last=0L; fpsTime=0L; frameCount=0; invalidate() }
+    fun halt() { onGlassFrame?.invoke(null);glassActive=false;running=false; engine.reset(); last=0L; fpsTime=0L; frameCount=0; invalidate() }
     fun geometry(insets: WindowInsets) {
         deliveredInsets=insets
         refreshGeometry()
@@ -98,11 +99,6 @@ class MotionView(context: Context) : View(context) {
         last=now
         val f=engine.step(dt)
         val v=f.visibility; val m=f.morph; val s=settings
-        // Handoff from the original prism shader to a single Backdrop regular surface.
-        val t=((m-.72f)/.27f).coerceIn(0f,1f)
-        val requested=t*t*(3f-2f*t)*v
-        val glassBlend=onGlassBlend?.invoke(requested)?:0f
-        val prismVisibility=v*(1f-glassBlend)
         val placement=placement()
         val c=compactBounds()
         val ax=placement.anchorX
@@ -116,6 +112,9 @@ class MotionView(context: Context) : View(context) {
         val x=mix(cx,dest.centerX(),m); val y=mix(cy,dest.centerY(),m)
         val w=max(1f,mix(hw,dest.width()/2,m)); val h=max(1f,mix(hh,dest.height()/2,m))
         shape.set(x-w,y-h,x+w,y+h)
+        glassActive=onGlassFrame?.invoke(GlassMotionFrame(shape.left,shape.top,shape.width(),shape.height(),v,m,f.audio,f.phase,s.glass,s.strength,s.spread))==true
+        // The underlying AGSL is now a restrained optical support/neck, not the primary surface.
+        val prismVisibility=if(glassActive)v*.20f else v
         // The black cap visually surrounds the physical hole; system icons remain OS-owned.
         val join=if(!placement.detected || abs(ax-c.centerX())>c.width()*.37f)0f else (1f-m)*v
         val edge=when(s.style){MotionStyle.ORB->0f;MotionStyle.FUSION->.018f;MotionStyle.EDGE->.055f}*f.edge*v*s.strength
@@ -161,9 +160,9 @@ class MotionView(context: Context) : View(context) {
         paint.style=Paint.Style.FILL;paint.shader=null
         path.reset();path.addRoundRect(b,r,r,Path.Direction.CW)
         canvas.save();canvas.clipPath(path)
-        val top=Color.argb(255,3,3,4)
-        val middle=if(m>.5f)Color.argb(242,18,19,23) else Color.argb(195,98,102,111)
-        val bottom=if(m>.5f)Color.argb(211,39,40,46) else Color.argb(238,246,246,248)
+        val top=Color.BLACK
+        val middle=if(m>.5f)Color.argb(242,28,28,30) else Color.argb(195,98,102,111)
+        val bottom=if(m>.5f)Color.argb(225,44,44,46) else Color.argb(238,246,246,248)
         paint.color=Color.WHITE;paint.shader=LinearGradient(b.centerX(),b.top,b.centerX(),b.bottom,intArrayOf(top,middle,bottom),floatArrayOf(0f,.57f,1f),Shader.TileMode.CLAMP);paint.alpha=(v*255).roundToInt();canvas.drawRect(b,paint)
         paint.shader=null
         val fade=(1f-m)*v*settings.strength

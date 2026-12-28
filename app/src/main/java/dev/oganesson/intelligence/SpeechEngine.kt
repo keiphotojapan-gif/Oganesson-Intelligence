@@ -15,22 +15,44 @@ import java.util.Locale
 
 object SpeechEngine {
     fun localAvailable(context: Context) = runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
-    // Do not delegate to our own service: that would recurse. Prefer a platform-configured external service.
-    fun recognizer(context: Context, localOnly: Boolean): SpeechRecognizer? {
-        if(localAvailable(context)) runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull()?.let { return it }
-        if(localOnly) return null
-        val preferred = runCatching { Settings.Secure.getString(context.contentResolver,"voice_recognition_service") }.getOrNull()?.let { ComponentName.unflattenFromString(it) }
-        val candidates = context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE),0).filter {
-            it.serviceInfo.packageName != context.packageName && it.serviceInfo.exported && (it.serviceInfo.applicationInfo.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
-        }
-        val components = candidates.map { ComponentName(it.serviceInfo.packageName,it.serviceInfo.name) }
-        val component = if(preferred != null && preferred in components) preferred else components.firstOrNull()
-        return component?.let { runCatching { SpeechRecognizer.createSpeechRecognizer(context,it) }.getOrNull() }
+    fun createLocal(context: Context):SpeechRecognizer? =
+        if(localAvailable(context))runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull() else null
+
+    // A provider being installed is not proof that its language model is installed.
+    fun language():String {
+        val locale=Locale.getDefault()
+        return if(locale.language=="ja")"ja-JP" else locale.toLanguageTag().takeUnless{it=="und"||it.isBlank()}?:"ja-JP"
     }
-    fun intent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+    fun sameLanguage(a:String,b:String):Boolean {
+        val x=Locale.forLanguageTag(a.replace('_','-')).language
+        val y=Locale.forLanguageTag(b.replace('_','-')).language
+        return x.isNotBlank()&&x==y
+    }
+    fun installedLanguage(languages:List<String>,requested:String):String? =
+        languages.firstOrNull{it.equals(requested,true)}?:languages.firstOrNull{sameLanguage(it,requested)}
+
+    // Never recurse into our RecognitionService. Prefer the configured provider, then
+    // an installed system provider. A network-capable provider is selected only after consent.
+    fun external(context: Context): SpeechRecognizer? {
+        val preferred=runCatching { Settings.Secure.getString(context.contentResolver,"voice_recognition_service") }.getOrNull()?.let { ComponentName.unflattenFromString(it) }
+        val candidates=context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE),0).filter {
+            it.serviceInfo.packageName!=context.packageName && it.serviceInfo.exported
+        }
+        val system=candidates.filter {
+            (it.serviceInfo.applicationInfo.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
+        }.map { ComponentName(it.serviceInfo.packageName,it.serviceInfo.name) }
+        val configured=candidates.map{ComponentName(it.serviceInfo.packageName,it.serviceInfo.name)}.firstOrNull{it==preferred}
+        val choices=(listOfNotNull(configured)+system.sortedByDescending{it.packageName=="com.google.android.googlequicksearchbox"}).distinct()
+        for(component in choices)runCatching { SpeechRecognizer.createSpeechRecognizer(context,component) }.getOrNull()?.let{return it}
+        return null
+    }
+    fun recognizer(context:Context,localOnly:Boolean):SpeechRecognizer?=createLocal(context)?:if(localOnly)null else external(context)
+    fun intent(language:String=language(),local:Boolean=true)=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE,language)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,local)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1)
     }
     fun hasPermission(context: Context) = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     fun text(bundle: Bundle?) = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()

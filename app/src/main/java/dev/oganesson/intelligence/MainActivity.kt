@@ -9,6 +9,10 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import android.provider.Settings
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
+import android.speech.ModelDownloadListener
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -40,16 +44,73 @@ class MainActivity : ComponentActivity() {
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
     private lateinit var prefs: MotionPreferences
+    private var modelRecognizer:SpeechRecognizer?=null
+    private var modelStatus by mutableStateOf("未確認")
+    private var modelBusy by mutableStateOf(false)
+    private fun releaseModelRecognizer(){
+        val r=modelRecognizer;modelRecognizer=null;runCatching{r?.destroy()};modelBusy=false
+    }
+    private fun inspectSpeechModel(download:Boolean){
+        if(modelBusy)return
+        releaseModelRecognizer()
+        val r=SpeechEngine.createLocal(this)
+        if(r==null){modelStatus="端末内認識サービスが未対応です。システム認識を選択できます。";return}
+        modelRecognizer=r;modelBusy=true
+        val language=SpeechEngine.language()
+        val request=SpeechEngine.intent(language)
+        modelStatus="音声モデル ($language) を確認中…"
+        fun finish(message:String){if(modelRecognizer===r){modelStatus=message;releaseModelRecognizer()}}
+        fun requestDownload(){
+            if(modelRecognizer!==r)return
+            modelStatus="音声モデルを取得中…"
+            runCatching{
+                if(Build.VERSION.SDK_INT>=34){
+                    r.triggerModelDownload(request,mainExecutor,object:ModelDownloadListener{
+                        override fun onSuccess(){finish("音声モデル取得済み。Ogで音声入力を再試行してください。")}
+                        override fun onProgress(completedPercent:Int){if(modelRecognizer===r)modelStatus="音声モデル取得中：$completedPercent%"}
+                        override fun onScheduled(){finish("ダウンロード予約済み。完了後に状態を再確認してください。")}
+                        override fun onError(error:Int){
+                            if(error==SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS){
+                                runCatching{r.triggerModelDownload(request)}.onSuccess{finish("取得要求を送信しました。状態を再確認してください。")}.onFailure{finish("モデル取得に失敗しました ($error)。")}
+                            }else finish("モデル取得に失敗しました ($error)。認識サービスの設定を確認してください。")
+                        }
+                    })
+                }else{
+                    r.triggerModelDownload(request)
+                    // Keep the binder alive briefly to dispatch the download request.
+                    Handler(Looper.getMainLooper()).postDelayed({finish("取得要求を送信しました。状態を再確認してください。")},1200L)
+                }
+            }.onFailure{finish("モデル取得を開始できません。システム音声認識設定を確認してください。")}
+        }
+        runCatching{
+            r.checkRecognitionSupport(request,mainExecutor,object:RecognitionSupportCallback{
+                override fun onSupportResult(support:RecognitionSupport){
+                    if(modelRecognizer!==r)return
+                    if(SpeechEngine.installedLanguage(support.installedOnDeviceLanguages,language)!=null){
+                        finish("端末内音声モデル ($language) 取得済み");return
+                    }
+                    if(download)requestDownload()
+                    else if(SpeechEngine.installedLanguage(support.pendingOnDeviceLanguages,language)!=null)finish("音声モデル取得待ち")
+                    else finish("端末内音声モデル未取得。モデル取得を実行してください。")
+                }
+                override fun onError(error:Int){if(modelRecognizer===r){if(download)requestDownload()else finish("モデル状態を確認できません ($error)。取得を試すかシステム認識を使用してください。")}}
+            })
+        }.onFailure{if(download)requestDownload()else finish("音声モデル状態を確認できません。")}
+        Handler(Looper.getMainLooper()).postDelayed({if(modelRecognizer===r&&modelStatus.contains("確認中")){if(download)requestDownload()else finish("モデル状態の確認がタイムアウトしました。")}},3000L)
+        Handler(Looper.getMainLooper()).postDelayed({if(modelRecognizer===r)finish("モデル取得を要求しました。完了後に再確認してください。")},120000L)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         prefs=MotionPreferences(this)
         setContent {
-            MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xfff2f2f4),background=Color.Black,surface=Color(0xff101014),onSurface=Color.White)) {
+            MaterialTheme(colorScheme=darkColorScheme(primary=OgPalette.Label,onPrimary=OgPalette.Base,background=OgPalette.Base,onBackground=OgPalette.Label,surface=OgPalette.Elevated,onSurface=OgPalette.Label,surfaceVariant=OgPalette.Tertiary,onSurfaceVariant=OgPalette.Secondary,outline=OgPalette.Separator,secondary=OgPalette.Secondary)) {
                 SettingsScreen()
             }
         }
+        inspectSpeechModel(false)
     }
+    override fun onDestroy(){releaseModelRecognizer();super.onDestroy()}
     override fun onResume() { super.onResume(); refresh++ }
     private fun isAssistant():Boolean = runCatching { getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT) }.getOrDefault(false)
     private fun requestAssistant() {
@@ -84,7 +145,7 @@ class MainActivity : ComponentActivity() {
         val voiceSelected=remember(tick) { AssistantVoiceService.isSelected(this) }
         val mic=remember(tick) { SpeechEngine.hasPermission(this) }
         val local=remember(tick) { SpeechEngine.localAvailable(this) }
-        val muted=Color(0xffa1a1aa)
+        val muted=OgPalette.Secondary
         val reduced=config.reduceMotion||config.powerSaving
         val backdrop=rememberLayerBackdrop { drawRect(Color.Black);drawContent() }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -92,7 +153,7 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(20.dp))
             Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
                 Canvas(Modifier.size(98.dp)) {
-                    val c=center; val b=Brush.linearGradient(listOf(Color(0xff64d9ff),Color(0xffa476ff),Color(0xffff85aa),Color(0xffffb47b)))
+                    val c=center; val b=Brush.linearGradient(listOf(OgPalette.Label,OgPalette.Gray,OgPalette.Label))
                     for(angle in listOf(0f,60f,120f)) rotate(angle,c) { drawOval(b,topLeft=Offset(c.x-size.width*.42f,c.y-size.height*.16f),size=androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.32f),style=Stroke(2.2.dp.toPx())) }
                     drawCircle(Color.White,4.dp.toPx())
                 }
@@ -100,7 +161,7 @@ class MainActivity : ComponentActivity() {
             Text("Oganesson",fontSize=32.sp,fontWeight=FontWeight.Medium,letterSpacing=(-.9f).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
             Text("I N T E L L I G E N C E",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(10.dp))
-            Text("Motion & Interface  ·  0.1.5 alpha06",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+            Text("Motion & Interface  ·  0.1.6 alpha07",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(26.dp))
             Text("下部の操作バーからホーム画面でOgを起動、またはMotion Labで動作を確認できます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Text("標準アシスタントとして設定した後は、端末のアシスタント起動ジェスチャーや対応する電源ボタン操作で、ほかのアプリ上でもOgを呼び出せます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
@@ -108,7 +169,13 @@ class MainActivity : ComponentActivity() {
             SettingAction("標準アシスタント",if(voiceSelected)"システム音声サービス選択済み" else if(assistant)"登録済み / 音声サービス未選択" else "未登録",if(assistant)"設定" else "登録") { requestAssistant() }
             SettingSwitch("呼び出し時に音声入力","標準アシスタントの呼び出し時だけ、許可済みのマイクを自動で使用します。非表示時は収音しません。",config.autoListenOnInvoke,reduced=reduced){update(config.copy(autoListenOnInvoke=it))}
             SettingAction("マイク",if(mic)"許可済み" else "未許可",if(mic)"設定" else "許可") { if(mic) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName"))) else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-            Text("端末内音声認識：${if(local)"利用可能" else "未対応またはモデル未導入"}",fontSize=13.sp,color=muted,modifier=Modifier.padding(vertical=8.dp))
+            Text("端末内認識サービス：${if(local)"検出済み" else "未検出"}",fontSize=13.sp,color=muted,modifier=Modifier.padding(vertical=8.dp))
+            Text(modelStatus,fontSize=13.sp,color=muted,lineHeight=20.sp)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                TextButton(onClick={inspectSpeechModel(false)},enabled=!modelBusy){Text("状態を確認")}
+                TextButton(onClick={inspectSpeechModel(true)},enabled=!modelBusy){Text("音声モデル取得")}
+            }
+            Text("未取得の場合もマイクの音量反応を確認できます。文字起こしには音声モデル、または通信を許可したシステム認識が必要です。",fontSize=12.sp,color=muted,lineHeight=18.sp)
             SettingSwitch("端末内音声認識のみ", "OFFにすると端末のシステム音声認識を使用する場合があり、音声が外部へ送信されることがあります。",config.localSpeechOnly,reduced=reduced) {update(config.copy(localSpeechOnly=it))}
             Section("Liquid Prism")
             Text("カメラ付近の黒いプリズムをタップで音声入力、長押しで文字入力。戻る操作で閉じます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
@@ -131,7 +198,7 @@ class MainActivity : ComponentActivity() {
             SettingSwitch("ハプティクス","操作に端末標準の振動を使用",config.haptics,reduced=reduced){update(config.copy(haptics=it))}
             TextButton(onClick={update(MotionSettings())}){Text("モーション設定を初期化")}
             Section("端末・プライバシー")
-            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.5-alpha06",fontSize=14.sp,color=muted,lineHeight=22.sp)
+            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.6-alpha07",fontSize=14.sp,color=muted,lineHeight=22.sp)
             Spacer(Modifier.height(12.dp))
             Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画や他アプリの内容取得は行いません。",fontSize=13.sp,color=muted,lineHeight=21.sp)
             Spacer(Modifier.height(108.dp))
@@ -141,18 +208,18 @@ class MainActivity : ComponentActivity() {
             modifier=Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=20.dp,vertical=12.dp).fillMaxWidth())
         }
     }
-    @Composable private fun Section(name:String) { Spacer(Modifier.height(25.dp)); Text(name,color=Color(0xffa1a1aa),fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(bottom=10.dp)); HorizontalDivider(color=Color(0xff27272d)) }
+    @Composable private fun Section(name:String) { Spacer(Modifier.height(25.dp)); Text(name,color=OgPalette.Secondary,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(bottom=10.dp)); HorizontalDivider(color=OgPalette.Separator) }
     @Composable private fun SettingAction(label:String,desc:String,action:String,onClick:()->Unit) {
-        Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){ Column(Modifier.weight(1f)){Text(label,fontSize=16.sp);Text(desc,fontSize=12.sp,color=Color(0xffa1a1aa))};TextButton(onClick=onClick){Text(action)} }; HorizontalDivider(color=Color(0xff27272d))
+        Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){ Column(Modifier.weight(1f)){Text(label,fontSize=16.sp);Text(desc,fontSize=12.sp,color=OgPalette.Secondary)};TextButton(onClick=onClick){Text(action)} }; HorizontalDivider(color=OgPalette.Separator)
     }
     @Composable private fun SettingSwitch(label:String,desc:String,checked:Boolean,reduced:Boolean,onChange:(Boolean)->Unit){
-        Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).padding(end=10.dp)){Text(label,fontSize=16.sp);Text(desc,fontSize=12.sp,color=Color(0xffa1a1aa),lineHeight=18.sp)};OgLiquidToggle(checked,onChange,reduced=reduced)};HorizontalDivider(color=Color(0xff27272d))
+        Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).padding(end=10.dp)){Text(label,fontSize=16.sp);Text(desc,fontSize=12.sp,color=OgPalette.Secondary,lineHeight=18.sp)};OgLiquidToggle(checked,onChange,reduced=reduced)};HorizontalDivider(color=OgPalette.Separator)
     }
     @Composable private fun CameraOffsetSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,reduced:Boolean,change:(Float)->Unit){
-        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${value.toInt()} dp",fontSize=13.sp,color=Color(0xffa1a1aa))};OgLiquidSlider(value=value,onValueChange={change(kotlin.math.round(it))},valueRange=range,reduced=reduced)
+        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${value.toInt()} dp",fontSize=13.sp,color=OgPalette.Secondary)};OgLiquidSlider(value=value,onValueChange={change(kotlin.math.round(it))},valueRange=range,reduced=reduced)
     }
     @Composable private fun SettingSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,reduced:Boolean,change:(Float)->Unit){
-        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${(value*100).toInt()}%",fontSize=13.sp,color=Color(0xffa1a1aa))};OgLiquidSlider(value=value,onValueChange=change,valueRange=range,reduced=reduced)
+        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${(value*100).toInt()}%",fontSize=13.sp,color=OgPalette.Secondary)};OgLiquidSlider(value=value,onValueChange=change,valueRange=range,reduced=reduced)
     }
 }
 
@@ -163,7 +230,7 @@ class PreviewActivity : ComponentActivity() {
         EdgeToEdgeAssistantWindow.apply(window)
         window.statusBarColor=android.graphics.Color.TRANSPARENT
         window.navigationBarColor=android.graphics.Color.TRANSPARENT
-        window.decorView.setBackgroundColor(0xff08080e.toInt())
+        window.decorView.setBackgroundandroid.graphics.Color.BLACK
         surface=AssistantSurface(this,intent.getBooleanExtra("lab",false)){finish()}.also {setContentView(it);it.open()}
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
             override fun handleOnBackPressed(){

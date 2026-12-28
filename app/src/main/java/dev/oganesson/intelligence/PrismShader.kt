@@ -46,7 +46,7 @@ half4 main(float2 p) {
     float upper=1.0-smoothstep(-.32,.32,uv.y);
     float silver=smoothstep(-.22,.99,uv.y);
     float lowerFocus=gauss(uv.x,.85)*pow(clamp((uv.y+1.0)*.5,0.0,1.0),2.4);
-    float3 dark=float3(.009,.009,.012);
+    float3 dark=float3(0.0,0.0,0.0);
     float3 silverColor=float3(.88,.89,.91);
     float3 glass=mix(dark,silverColor,silver*.78+lowerFocus*.19);
     glass=mix(glass,dark,upper*.55);
@@ -77,9 +77,9 @@ half4 main(float2 p) {
     orbAlpha=clamp(orbAlpha+neutralRim*.12,.0,.995);
     // Panel prioritizes legibility. Keep the rainbow at its lower internal highlight only.
     float panelGradient=smoothstep(-.7,1.0,uv.y);
-    float3 panelColor=mix(float3(.015,.016,.019),float3(.14,.15,.17),panelGradient);
+    float3 panelColor=mix(float3(0.0,0.0,0.0),float3(.110,.110,.118),panelGradient);
     float panelCaustic=gauss(uv.y-.80,.055)*envelope*.13*uStrength;
-    panelColor+=float3(.68,.78,.89)*panelCaustic;
+    panelColor+=float3(.80,.80,.82)*panelCaustic;
     panelColor=mix(panelColor,float3(.83,.85,.89),rim*(.10+.17*panelGradient));
     float panelAlpha=mix(.98,.82,panelGradient*uGlass);
     float alpha=mask*mix(orbAlpha,panelAlpha,uMorph)*uVisibility;

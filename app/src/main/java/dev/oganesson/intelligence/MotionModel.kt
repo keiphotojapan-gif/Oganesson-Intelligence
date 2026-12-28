@@ -17,7 +17,7 @@ data class MotionSettings(
     val powerSaving: Boolean = false,
     val haptics: Boolean = true,
     val localSpeechOnly: Boolean = true,
-    val autoListenOnInvoke: Boolean = false,
+    val autoListenOnInvoke: Boolean = true,
     val cameraOffsetX: Float = 0f,
     val cameraOffsetY: Float = 0f
 )
