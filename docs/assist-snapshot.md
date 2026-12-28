@@ -14,3 +14,12 @@ https://kyant.gitbook.io/backdrop/api/backdrops
 https://developer.android.com/reference/android/graphics/RuntimeShader
 
 Validation: CI pure policy tests, compilation, unit tests, lint, APK signing. Device: opt-in and opt-out, system gesture and Home button, previous acquisition status, screenshot refused, rotation/mismatch, reinvocation, compact and expanded motion, real icon displacement vs chart, audio and close. Successful bitmap delivery is not proof of GPU rendering.
+
+## Alpha 11 correction (supersedes the Alpha 10 screenshot-only policy)
+
+Root cause found in AOSP AssistDataRequester: screenshot eligibility includes the fetchData flag, and when the assist-data request fails/is disallowed, screenshot eligibility is cleared. VoiceInteractionSessionConnection derives those requests from SHOW_WITH_ASSIST and SHOW_WITH_SCREENSHOT. Request both flags with the standard public service API, and do not disable either in our own context policy when the new consent is enabled. Do not read assist text, data, content or structure in the onHandleAssist callback. Because Android may now deliver context, the existing screenshot-only preference is replaced by a new default-OFF consent key and the settings switch / Home launch dialog disclose the additional request. No protected-content workaround. If the user declines, both context types stay disabled. The user's OS settings are not modified; distinguish missing invocation flags and disabled context from disabled screenshot. Timeout is 5 seconds; at most one authorized image per fresh invocation. Device restrictions may still block capture. Test coverage checks both request flags, opt-out, each user denial, incomplete request flags and geometry.
+
+Primary AOSP sources:
+- https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android14-security-release/services/core/java/com/android/server/am/AssistDataRequester.java
+- https://android.googlesource.com/platform/frameworks/base/+/android14-mainline-conscrypt-release/services/voiceinteraction/java/com/android/server/voiceinteraction/VoiceInteractionSessionConnection.java
+- https://developer.android.com/reference/android/service/voice/VoiceInteractionSession#getUserDisabledShowContext()

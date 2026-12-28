@@ -28,9 +28,10 @@ class AssistantVoiceService : VoiceInteractionService() {
         refreshContextPolicy()
     }
     private fun refreshContextPolicy(){
-        val snapshot=MotionPreferences(this).load().assistGlassSnapshot
-        setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or
-            (if(snapshot)0 else VoiceInteractionSession.SHOW_WITH_SCREENSHOT))
+        val consent=MotionPreferences(this).load().assistGlassSnapshot
+        // AOSP AssistDataRequester gates screenshots on the assist-data request too.
+        // Enable both only after the new, explicit consent. Never override user policy.
+        setDisabledShowContext(AssistBackdropPolicy.disabledFlags(consent))
     }
     override fun onShutdown() { if(current === this) current = null; super.onShutdown() }
     override fun onDestroy() { destroyed = true; if(current === this) current = null; super.onDestroy() }
@@ -48,7 +49,7 @@ class AssistantVoiceService : VoiceInteractionService() {
             val service = current ?: return false
             return runCatching {
                 service.refreshContextPolicy()
-                val flags=if(MotionPreferences(context).load().assistGlassSnapshot)VoiceInteractionSession.SHOW_WITH_SCREENSHOT else 0
+                val flags=AssistBackdropPolicy.requestFlags(MotionPreferences(context).load().assistGlassSnapshot)
                 service.showSession(Bundle().apply { putBoolean(EXTRA_MANUAL_MIC,manualMic) },flags)
                 true
             }.getOrDefault(false)
@@ -99,13 +100,12 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
         if(firstShow){
             val initial=AssistBackdropPolicy.initial(
                 MotionPreferences(sessionContext).load().assistGlassSnapshot,
-                (showFlags and SHOW_WITH_SCREENSHOT)!=0,
-                (userDisabledShowContext and SHOW_WITH_SCREENSHOT)!=0
+                showFlags,userDisabledShowContext
             )
             AssistBackdropDiagnostics.set(sessionContext,initial)
             acceptSnapshot=initial==AssistBackdropStatus.WAITING
             sessionVisible=true
-            if(acceptSnapshot)snapshotHandler.postDelayed(snapshotTimeout,2500L)
+            if(acceptSnapshot)snapshotHandler.postDelayed(snapshotTimeout,5000L)
         }else{
             acceptSnapshot=false
             snapshotHandler.removeCallbacks(snapshotTimeout)
@@ -139,6 +139,10 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
         }
         outInsets.touchableRegion.set(region)
     }
+    override fun onHandleAssist(state:VoiceInteractionSession.AssistState) {
+        // Android may deliver structure/content as part of its required assist request.
+        // Do not inspect, extract, persist, log, transmit or use any of that data.
+    }
     override fun onHandleScreenshot(screenshot:Bitmap?) {
         super.onHandleScreenshot(screenshot)
         if(!sessionVisible||!acceptSnapshot)return
@@ -146,8 +150,12 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
         if(!MotionPreferences(sessionContext).load().assistGlassSnapshot){
             AssistBackdropDiagnostics.set(sessionContext,AssistBackdropStatus.OFF);return
         }
-        if((userDisabledShowContext and SHOW_WITH_SCREENSHOT)!=0){
+        val disabled=userDisabledShowContext
+        if(disabled and SHOW_WITH_SCREENSHOT !=0){
             AssistBackdropDiagnostics.set(sessionContext,AssistBackdropStatus.SYSTEM_DISABLED);return
+        }
+        if(disabled and SHOW_WITH_ASSIST !=0){
+            AssistBackdropDiagnostics.set(sessionContext,AssistBackdropStatus.CONTEXT_DISABLED);return
         }
         // One system-provided frame, no persistence, transmission, OCR or AI use.
         val accepted=surface?.setGlassSnapshot(screenshot)==true

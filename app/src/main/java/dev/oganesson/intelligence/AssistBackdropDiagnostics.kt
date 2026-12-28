@@ -10,12 +10,15 @@ object AssistBackdropDiagnostics {
     fun label(status:AssistBackdropStatus):String=when(status){
         AssistBackdropStatus.NEVER->"まだ試していません"
         AssistBackdropStatus.OFF->"背景画像の利用はOFF"
-        AssistBackdropStatus.SYSTEM_DISABLED->"Androidのアシスタント画面画像設定で無効"
-        AssistBackdropStatus.NOT_REQUESTED->"この起動経路は画面画像を要求していません"
+        AssistBackdropStatus.SYSTEM_DISABLED->"Android側で画面画像の利用が無効"
+        AssistBackdropStatus.CONTEXT_DISABLED->"Android側で画面テキスト／コンテキストの利用が無効"
+        AssistBackdropStatus.NOT_REQUESTED->"この起動経路は画面画像を要求していません。アプリ内のOg起動を試してください。"
+        AssistBackdropStatus.CONTEXT_NOT_REQUESTED->"この起動経路は画面コンテキストを要求していません。アプリ内のOg起動を試してください。"
         AssistBackdropStatus.WAITING->"OSからの背景画像を待機"
         AssistBackdropStatus.RECEIVED->"背景画像を受信済み（GPU描画成功とは別）"
         AssistBackdropStatus.NO_IMAGE->"OSが画像を提供しませんでした"
         AssistBackdropStatus.TIMEOUT->"背景画像の応答なし"
         AssistBackdropStatus.INCOMPATIBLE->"画面と画像の縦横比が不一致"
+        AssistBackdropStatus.ACTIVITY_FALLBACK->"標準音声セッション未接続（互換起動）"
     }
 }

@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
             if(changed)AssistantVoiceService.refreshGlassConsent(this)
         }
         var showSnapshotConsent by remember { mutableStateOf(false) }
+        var launchAfterConsent by remember { mutableStateOf(false) }
         val tick=refresh
         val backdropStatus=remember(tick){AssistBackdropDiagnostics.get(this)}
         val assistant=remember(tick) { isAssistant() }
@@ -167,7 +168,7 @@ class MainActivity : ComponentActivity() {
             Text("Oganesson",fontSize=32.sp,fontWeight=FontWeight.Medium,letterSpacing=(-.9f).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
             Text("I N T E L L I G E N C E",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(10.dp))
-            Text("Motion & Interface  ·  0.1.9 alpha10",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+            Text("Motion & Interface  ·  0.1.10 alpha11",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(26.dp))
             Text("下部の操作バーからホーム画面でOgを起動、またはMotion Labで動作を確認できます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Text("標準アシスタントとして設定した後は、端末のアシスタント起動ジェスチャーや対応する電源ボタン操作で、ほかのアプリ上でもOgを呼び出せます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
@@ -184,9 +185,12 @@ class MainActivity : ComponentActivity() {
             Text("未取得の場合もマイクの音量反応を確認できます。文字起こしには音声モデル、または通信を許可したシステム認識が必要です。",fontSize=12.sp,color=muted,lineHeight=18.sp)
             SettingSwitch("端末内音声認識のみ", "OFFにすると端末のシステム音声認識を使用する場合があり、音声が外部へ送信されることがあります。",config.localSpeechOnly,reduced=reduced) {update(config.copy(localSpeechOnly=it))}
             Section("Liquid Prism")
-            SettingSwitch("ホーム・他アプリの背景屈折","標準アシスタントの起動時に、Androidが許可した画面画像1枚をMotion Labと同じ光学エンジンに渡します。画像は端末内だけで使用し、保存・送信しません。",config.assistGlassSnapshot,reduced=reduced){update(config.copy(assistGlassSnapshot=it))}
+            SettingSwitch("ホーム・他アプリの背景屈折","Androidの仕様上、画面画像と画面コンテキストの両方の要求が必要です。画像だけを端末内の光学描画に使用します。コンテキストは読み取らず破棄します。",config.assistGlassSnapshot,reduced=reduced){
+                if(it){launchAfterConsent=false;showSnapshotConsent=true}
+                else update(config.copy(assistGlassSnapshot=false))
+            }
             Text("前回の背景取得："+AssistBackdropDiagnostics.label(backdropStatus),fontSize=13.sp,color=muted,lineHeight=20.sp)
-            Text("OSから画像が届かない場合は内蔵光学表現に切り替わります。Androidのアシスタント設定で画面画像の利用を許可してください。",fontSize=12.sp,color=muted,lineHeight=18.sp)
+            Text("OSから画像が届かない場合は内蔵光学表現に切り替わります。Androidのアシスタント設定に「画面のテキスト」や「スクリーンショット」の項目があれば、両方を許可してください。保護画面は取得できません。",fontSize=12.sp,color=muted,lineHeight=18.sp)
             TextButton(onClick={openAssistantSettings()}){Text("Androidのアシスタント設定")}
             Text("カメラ付近の黒いプリズムをタップで音声入力、長押しで文字入力。戻る操作で閉じます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -208,13 +212,13 @@ class MainActivity : ComponentActivity() {
             SettingSwitch("ハプティクス","操作に端末標準の振動を使用",config.haptics,reduced=reduced){update(config.copy(haptics=it))}
             TextButton(onClick={update(MotionSettings(assistGlassSnapshot=config.assistGlassSnapshot))}){Text("モーション設定を初期化")}
             Section("端末・プライバシー")
-            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.9-alpha10",fontSize=14.sp,color=muted,lineHeight=22.sp)
+            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.10-alpha11",fontSize=14.sp,color=muted,lineHeight=22.sp)
             Spacer(Modifier.height(12.dp))
-            Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画は行いません。画面の実際の屈折を明示的に有効化した場合に限り、OSが許可した起動時の静止画を描画に使用し、終了時に破棄します。",fontSize=13.sp,color=muted,lineHeight=21.sp)
+            Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画は行いません。背景屈折への明示的な同意がある場合のみ、Androidに画面画像とコンテキストを要求します。画像は描画だけに使用して終了時に破棄し、コンテキストは使用しません。",fontSize=13.sp,color=muted,lineHeight=21.sp)
             Spacer(Modifier.height(108.dp))
         }
         GlassActionDock(backdrop=backdrop,onLaunch={
-            if(config.assistGlassSnapshot)launchOverHome()else showSnapshotConsent=true
+            if(config.assistGlassSnapshot)launchOverHome()else {launchAfterConsent=true;showSnapshotConsent=true}
         },onLab={preview(true)},
             reduced=config.reduceMotion||config.powerSaving,
             modifier=Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=20.dp,vertical=12.dp).fillMaxWidth())
@@ -222,9 +226,15 @@ class MainActivity : ComponentActivity() {
         if(showSnapshotConsent)AlertDialog(
             onDismissRequest={showSnapshotConsent=false},
             title={Text("背景を屈折させる")},
-            text={Text("OSが許可する起動時の画面画像1枚を使い、ホーム画面や他のアプリの背景にレンズ効果を適用します。画像は端末内の描画専用で、保存・送信・連続録画はしません。設定でいつでも無効にできます。")},
-            confirmButton={TextButton(onClick={showSnapshotConsent=false;update(config.copy(assistGlassSnapshot=true));launchOverHome()}){Text("許可して起動")}},
-            dismissButton={TextButton(onClick={showSnapshotConsent=false;launchOverHome()}){Text("画像なしで起動")}}
+            text={Text("Androidの画面画像取得には、画面コンテキスト（画面のテキストやUI構造）の要求も必要です。許可するとOSから両方が届く場合があります。Oganessonは画像1枚だけを屈折描画に使い、コンテキストは読み取らず破棄します。保存・送信・連続録画は行いません。設定でいつでも無効にできます。")},
+            confirmButton={TextButton(onClick={
+                showSnapshotConsent=false;update(config.copy(assistGlassSnapshot=true))
+                if(launchAfterConsent)launchOverHome()
+            }){Text(if(launchAfterConsent)"許可して起動" else "許可する")}},
+            dismissButton={TextButton(onClick={
+                showSnapshotConsent=false
+                if(launchAfterConsent)launchOverHome()
+            }){Text(if(launchAfterConsent)"画像なしで起動" else "キャンセル")}}
         )
     }
     @Composable private fun Section(name:String) { Spacer(Modifier.height(25.dp)); Text(name,color=OgPalette.Secondary,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(bottom=10.dp)); HorizontalDivider(color=OgPalette.Separator) }
@@ -269,6 +279,7 @@ class AssistEntryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if(AssistantVoiceService.requestSession(this,manualMic=true)) { finish(); return }
+        AssistBackdropDiagnostics.set(this,AssistBackdropStatus.ACTIVITY_FALLBACK)
         EdgeToEdgeAssistantWindow.apply(window)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.decorView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
