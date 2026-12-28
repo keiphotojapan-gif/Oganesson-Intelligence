@@ -230,7 +230,7 @@ class PreviewActivity : ComponentActivity() {
         EdgeToEdgeAssistantWindow.apply(window)
         window.statusBarColor=android.graphics.Color.TRANSPARENT
         window.navigationBarColor=android.graphics.Color.TRANSPARENT
-        window.decorView.setBackgroundandroid.graphics.Color.BLACK
+        window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
         surface=AssistantSurface(this,intent.getBooleanExtra("lab",false)){finish()}.also {setContentView(it);it.open()}
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
             override fun handleOnBackPressed(){

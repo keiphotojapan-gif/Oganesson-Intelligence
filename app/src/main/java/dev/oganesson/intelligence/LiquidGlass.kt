@@ -236,9 +236,9 @@ class AssistantCompositionOwner:SavedStateRegistryOwner {
     val pressed by source.collectIsPressedAsState()
     val active=pressed&&!reduced
     val fraction by animateFloatAsState(if(checked)1f else 0f,if(reduced)snap() else spring(stiffness=500f),label="togglePosition")
-    val backdrop=rememberCanvasBackdrop{drawRect(if(checked)OgPalette.Successelse OgPalette.Gray)}
+    val backdrop=rememberCanvasBackdrop{drawRect(if(checked)OgPalette.Success else OgPalette.Gray)}
     Box(Modifier.size(56.dp,48.dp).toggleable(value=checked,interactionSource=source,indication=null,role=Role.Switch,onValueChange=onCheckedChange),contentAlignment=Alignment.CenterStart) {
-        Box(Modifier.size(52.dp,30.dp).clip(CircleShape).background(if(checked)OgPalette.Successelse OgPalette.Tertiary))
+        Box(Modifier.size(52.dp,30.dp).clip(CircleShape).background(if(checked)OgPalette.Success else OgPalette.Tertiary))
         val thumb=if(active)Modifier.drawBackdrop(backdrop=backdrop,shape={CircleShape},effects={blur(2.dp.toPx());lens(5.dp.toPx(),9.dp.toPx())},onDrawSurface={drawRect(Color.White.copy(alpha=.76f))})
             else Modifier.clip(CircleShape).background(Color.White)
         Box(Modifier.offset(x=(2+22*fraction).dp).size(26.dp).then(thumb))

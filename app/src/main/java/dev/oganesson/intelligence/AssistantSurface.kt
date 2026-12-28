@@ -52,7 +52,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     private val response = text("",17,false).apply { setTextIsSelectable(true); visibility = GONE; maxLines=6 }
     private val editor = EditText(context).apply {
         textSize=17f; setTextColor(Color.WHITE); setHintTextColor(OgPalette.Secondary.toArgb()); hint="Og に入力"; inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE; maxLines=3
-        setPadding(dp(16),dp(10),dp(16),dp(10)); background=thinFill(22,0x992C2C2E); visibility=GONE; setSingleLine(false)
+        setPadding(dp(16),dp(10),dp(16),dp(10)); background=thinFill(22,0x992C2C2E.toInt()); visibility=GONE; setSingleLine(false)
     }
     private val buttons = LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
     private val waveform = SpeechWaveform(context).apply { visibility=GONE }
@@ -69,7 +69,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     private val speak = control("読上げ") { speakText() }.apply { visibility=GONE }
     private val send = control("送信") { acceptText() }.apply { visibility=GONE }
     private val expand = control("展開") { expanded = !expanded; applyExpanded() }.apply { if(systemFloating) visibility=GONE }
-    private val end = control("×") { dismiss() }.apply { contentDescription="Og を閉じる"; textSize=21f; background=thinFill(22,0x992C2C2E) }
+    private val end = control("×") { dismiss() }.apply { contentDescription="Og を閉じる"; textSize=21f; background=thinFill(22,0x992C2C2E.toInt()) }
     private var expanded = false
     private var alive = false
     private var pendingAutoListen = false
@@ -137,7 +137,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     private fun text(value: String, size: Int, bold:Boolean) = TextView(context).apply { text=value; textSize=size.toFloat(); setTextColor(Color.WHITE); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL); includeFontPadding=false }
     private fun thinFill(radius:Int,color:Int)=GradientDrawable().apply { cornerRadius=dp(radius).toFloat();setColor(color) }
     private fun glass(radius: Int, color: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(color,Color.argb(Color.alpha(color),0,0,0))).apply { cornerRadius=dp(radius).toFloat(); setStroke(dp(1),0x3fffffff) }
-    private fun control(label: String, action: () -> Unit) = text(label,12,true).apply { gravity=Gravity.CENTER; isClickable=true; isFocusable=true; background=thinFill(20,0x992C2C2E); setOnClickListener { if(activeSettings.haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); action() } }
+    private fun control(label: String, action: () -> Unit) = text(label,12,true).apply { gravity=Gravity.CENTER; isClickable=true; isFocusable=true; background=thinFill(20,0x992C2C2E.toInt()); setOnClickListener { if(activeSettings.haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); action() } }
     private fun isCompact() = !lab && current in setOf(OgState.IDLE,OgState.INVOKING,OgState.LISTENING,OgState.MINIMIZING,OgState.DISMISSING,OgState.CANCELLED)
     private fun updateLayout() {
         if(width<=0)return
