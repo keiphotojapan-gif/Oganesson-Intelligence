@@ -38,6 +38,8 @@ import kotlin.math.min
 /** Used by both the real VoiceInteractionSession and the local preview. No WebView. */
 class AssistantSurface(context: Context, private val lab: Boolean = false, private val systemFloating: Boolean = false, private val close: () -> Unit) : FrameLayout(context) {
     val motion = MotionView(context)
+    private val glassHost=GlassPanelHost(context)
+    private val scrollView=ScrollView(context).apply { isFillViewport=false;clipToPadding=false;isVerticalScrollBarEnabled=false }
     private val settingsStore = MotionPreferences(context)
     private val handler = Handler(Looper.getMainLooper())
     private val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(16),dp(12),dp(16),dp(12)); isClickable = true; clipToPadding = false }
@@ -46,7 +48,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     private val response = text("",17,false).apply { setTextIsSelectable(true); visibility = GONE; maxLines=6 }
     private val editor = EditText(context).apply {
         textSize=17f; setTextColor(Color.WHITE); setHintTextColor(0xffa1a1aa.toInt()); hint="Og に入力"; inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE; maxLines=3
-        setPadding(dp(16),dp(10),dp(16),dp(10)); background=glass(22,0xdd202028.toInt()); visibility=GONE; setSingleLine(false)
+        setPadding(dp(16),dp(10),dp(16),dp(10)); background=thinFill(22,0x332F3037); visibility=GONE; setSingleLine(false)
     }
     private val buttons = LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
     private val waveform = SpeechWaveform(context).apply { visibility=GONE }
@@ -61,7 +63,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     private val speak = control("読上げ") { speakText() }.apply { visibility=GONE }
     private val send = control("送信") { acceptText() }.apply { visibility=GONE }
     private val expand = control("展開") { expanded = !expanded; applyExpanded() }.apply { if(systemFloating) visibility=GONE }
-    private val end = control("×") { dismiss() }.apply { contentDescription="Og を閉じる"; textSize=21f; background=glass(22,0x3dffffff) }
+    private val end = control("×") { dismiss() }.apply { contentDescription="Og を閉じる"; textSize=21f; background=thinFill(22,0x22ffffff) }
     private var expanded = false
     private var alive = false
     private var pendingAutoListen = false
@@ -84,7 +86,9 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         setBackgroundColor(Color.TRANSPARENT)
         clipChildren=false
         addView(motion, LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
-        val scroll = ScrollView(context).apply { isFillViewport=false; clipToPadding=false; isVerticalScrollBarEnabled=false }
+        addView(glassHost,LayoutParams(1,1,Gravity.TOP or Gravity.LEFT))
+        motion.onGlassBlend={glassHost.blend(it)}
+        val scroll=scrollView
         header.addView(timer,LinearLayout.LayoutParams(0,-2,1f))
         header.addView(end,LinearLayout.LayoutParams(dp(44),dp(44)))
         panel.addView(header,LinearLayout.LayoutParams(-1,-2))
@@ -97,8 +101,14 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         panel.addView(buttons,LinearLayout.LayoutParams(-1,-2))
         scroll.addView(panel,FrameLayout.LayoutParams(-1,-2))
         addView(scroll,LayoutParams(-1,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { leftMargin=dp(12); rightMargin=dp(12) })
-        scroll.addOnLayoutChangeListener { v,_,_,_,_,_,_,_,_ -> motion.panelBounds(RectF(v.left.toFloat(),v.top.toFloat(),v.right.toFloat(),v.bottom.toFloat())) }
-        panel.background=null // MotionView is the only visible outer material.
+        scroll.addOnLayoutChangeListener { v,_,_,_,_,_,_,_,_ ->
+            motion.panelBounds(RectF(v.left.toFloat(),v.top.toFloat(),v.right.toFloat(),v.bottom.toFloat()))
+            val lp=glassHost.layoutParams as LayoutParams
+            if(lp.width!=v.width||lp.height!=v.height||lp.leftMargin!=v.left||lp.topMargin!=v.top){
+                lp.width=v.width.coerceAtLeast(1);lp.height=v.height.coerceAtLeast(1);lp.leftMargin=v.left;lp.topMargin=v.top;glassHost.layoutParams=lp
+            }
+        }
+        panel.background=null // One optical surface: shader during morph; Backdrop at rest.
         addView(orbControl,LayoutParams(1,1,Gravity.TOP or Gravity.LEFT))
         if(lab) setupLab()
         setOnApplyWindowInsetsListener { _,insets ->
@@ -110,12 +120,13 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     }
     private fun dp(value: Int) = (value*resources.displayMetrics.density+.5f).toInt()
     private fun text(value: String, size: Int, bold:Boolean) = TextView(context).apply { text=value; textSize=size.toFloat(); setTextColor(Color.WHITE); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL); includeFontPadding=false }
+    private fun thinFill(radius:Int,color:Int)=GradientDrawable().apply { cornerRadius=dp(radius).toFloat();setColor(color) }
     private fun glass(radius: Int, color: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(color,Color.argb(Color.alpha(color),10,10,16))).apply { cornerRadius=dp(radius).toFloat(); setStroke(dp(1),0x3fffffff) }
-    private fun control(label: String, action: () -> Unit) = text(label,12,true).apply { gravity=Gravity.CENTER; isClickable=true; isFocusable=true; background=glass(20,0x663c3c4b); setOnClickListener { if(activeSettings.haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); action() } }
+    private fun control(label: String, action: () -> Unit) = text(label,12,true).apply { gravity=Gravity.CENTER; isClickable=true; isFocusable=true; background=thinFill(20,0x22ffffff); setOnClickListener { if(activeSettings.haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); action() } }
     private fun isCompact() = !lab && current in setOf(OgState.IDLE,OgState.INVOKING,OgState.LISTENING,OgState.MINIMIZING,OgState.DISMISSING,OgState.CANCELLED)
     private fun updateLayout() {
         if(width<=0)return
-        val scroll=getChildAt(1) as ScrollView
+        val scroll=scrollView
         val compact=isCompact()
         val orb=motion.compactBounds(width)
         val orbLp=orbControl.layoutParams as LayoutParams
@@ -137,14 +148,14 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     }
     fun touchableRegion(): Region {
         val r=Region()
-        val v=if(isCompact())orbControl else getChildAt(1)
+        val v=if(isCompact())orbControl else scrollView
         if(alive&&v.visibility==VISIBLE&&v.width>0)r.union(Rect(v.left,v.top,v.right,v.bottom))
         return r
     }
     fun open(autoListen: Boolean = false) {
         if(alive && current!=OgState.DISMISSING) return
         handler.removeCallbacksAndMessages(null)
-        activeSettings=settingsStore.load(); motion.settings=activeSettings
+        activeSettings=settingsStore.load(); motion.settings=activeSettings;glassHost.configure(activeSettings)
         pendingAutoListen=systemFloating && autoListen && activeSettings.autoListenOnInvoke && SpeechEngine.hasPermission(context)
         waveform.setLevel(0f);timer.text="Og";lastPanelMode=false
         alive=true; visibility=VISIBLE; panel.visibility=VISIBLE; panel.alpha=0f; panel.translationY=-dp(8).toFloat()

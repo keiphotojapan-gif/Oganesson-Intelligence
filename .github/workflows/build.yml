@@ -30,26 +30,26 @@ jobs:
           fi
           test -x "$SDKMANAGER"
           "$SDKMANAGER" --version
-          if [[ ! -f "$SDK/platforms/android-35/android.jar" || ! -x "$SDK/build-tools/35.0.0/apksigner" ]]; then
+          if [[ ! -f "$SDK/platforms/android-36/android.jar" || ! -x "$SDK/build-tools/36.0.0/apksigner" ]]; then
             # Hosted runner images normally already contain accepted SDK licenses.
-            "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
+            "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-36' 'build-tools;36.0.0'
           fi
-          test -f "$SDK/platforms/android-35/android.jar"
-          test -x "$SDK/build-tools/35.0.0/apksigner"
+          test -f "$SDK/platforms/android-36/android.jar"
+          test -x "$SDK/build-tools/36.0.0/apksigner"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
       - run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Verify and name APK
         run: |
           mkdir -p output
-          cp app/build/outputs/apk/debug/app-debug.apk output/Oganesson-Intelligence-0.1.3-alpha04-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs output/*.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output/Oganesson-Intelligence-0.1.4-alpha05-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs output/*.apk
           cd output
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Oganesson-Intelligence-0.1.3-alpha04-debug
+          name: Oganesson-Intelligence-0.1.4-alpha05-debug
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

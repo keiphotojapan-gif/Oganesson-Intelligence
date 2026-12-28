@@ -5,13 +5,13 @@ plugins {
 }
 android {
     namespace = "dev.oganesson.intelligence"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "dev.oganesson.intelligence"
         minSdk = 33
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3-alpha04"
+        versionCode = 5
+        versionName = "0.1.4-alpha05"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -22,7 +22,10 @@ android {
 }
 dependencies {
     implementation("androidx.activity:activity-compose:1.10.0")
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.01.00"))
+    implementation("io.github.kyant0:backdrop:1.0.2")
+    implementation("androidx.lifecycle:lifecycle-runtime:2.9.4")
+    implementation("androidx.savedstate:savedstate:1.3.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")

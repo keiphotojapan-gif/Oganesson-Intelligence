@@ -52,25 +52,29 @@ class AssistantSessionService : VoiceInteractionSessionService() {
 
 class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteractionSession(sessionContext) {
     private var surface: AssistantSurface? = null
+    private val compositionOwner=AssistantCompositionOwner()
     init { setTheme(R.style.AssistantTheme) }
     override fun onCreateContentView(): View {
         val themed = android.view.ContextThemeWrapper(sessionContext,R.style.AssistantTheme)
         return AssistantSurface(themed,false,systemFloating=true) { hide() }.also {
             surface=it
-            it.onPanelModeChanged = { expanded ->
+            compositionOwner.install(it)
+            window?.window?.decorView?.let { decor->compositionOwner.install(decor) }
+            // Never blur the whole launcher: the new material is localized to the panel.
+            it.onPanelModeChanged = { _ ->
                 window?.window?.let { w ->
-                    val wm=sessionContext.getSystemService(WindowManager::class.java)
-                    val blur=expanded && wm?.isCrossWindowBlurEnabled==true
-                    if(blur)w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    else w.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    w.attributes=w.attributes.apply { blurBehindRadius=if(blur)(14*sessionContext.resources.displayMetrics.density).toInt() else 0 }
+                    w.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    w.attributes=w.attributes.apply { blurBehindRadius=0 }
                 }
             }
         }
     }
     override fun onShow(args: Bundle?, showFlags: Int) {
+        window?.window?.decorView?.let { compositionOwner.install(it) }
+        compositionOwner.start()
         super.onShow(args,showFlags)
         window?.window?.let { w ->
+            compositionOwner.install(w.decorView)
             w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             w.decorView.setBackgroundColor(Color.TRANSPARENT)
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -97,8 +101,8 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
         }
         outInsets.touchableRegion.set(region)
     }
-    override fun onHide() { surface?.shutdown(); super.onHide() }
-    override fun onDestroy() { surface?.shutdown(); surface=null; super.onDestroy() }
+    override fun onHide() { surface?.shutdown();compositionOwner.stop();super.onHide() }
+    override fun onDestroy() { surface?.shutdown();surface=null;compositionOwner.destroy();super.onDestroy() }
     override fun onBackPressed() { surface?.dismiss() ?: hide() }
     override fun onCloseSystemDialogs() { surface?.shutdown(); hide() }
 }

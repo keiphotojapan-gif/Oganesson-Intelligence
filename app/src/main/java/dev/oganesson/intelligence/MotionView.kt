@@ -34,6 +34,7 @@ class MotionView(context: Context) : View(context) {
     private val raster = RectF()
     private val d = resources.displayMetrics.density
     var onDiagnostics: ((String) -> Unit)? = null
+    var onGlassBlend: ((Float)->Float)? = null
     var settings: MotionSettings
         get() = engine.settings
         set(value) { engine.settings = value; invalidate() }
@@ -41,7 +42,7 @@ class MotionView(context: Context) : View(context) {
     fun state(next: OgState) { engine.transition(next); running = true; invalidate() }
     fun amplitude(value: Float) { engine.setAudio(value) }
     fun panelBounds(rect: RectF) { if(panel!=rect){panel.set(rect);invalidate()} }
-    fun halt() { running=false; engine.reset(); last=0L; fpsTime=0L; frameCount=0; invalidate() }
+    fun halt() { onGlassBlend?.invoke(0f);running=false; engine.reset(); last=0L; fpsTime=0L; frameCount=0; invalidate() }
     fun geometry(insets: WindowInsets) {
         deliveredInsets=insets
         refreshGeometry()
@@ -97,6 +98,11 @@ class MotionView(context: Context) : View(context) {
         last=now
         val f=engine.step(dt)
         val v=f.visibility; val m=f.morph; val s=settings
+        // Handoff from the original prism shader to a single Backdrop regular surface.
+        val t=((m-.72f)/.27f).coerceIn(0f,1f)
+        val requested=t*t*(3f-2f*t)*v
+        val glassBlend=onGlassBlend?.invoke(requested)?:0f
+        val prismVisibility=v*(1f-glassBlend)
         val placement=placement()
         val c=compactBounds()
         val ax=placement.anchorX
@@ -128,7 +134,7 @@ class MotionView(context: Context) : View(context) {
                 shader.setFloatUniform("uDp",d)
                 shader.setFloatUniform("uTime",f.phase)
                 shader.setFloatUniform("uAudio",f.audio)
-                shader.setFloatUniform("uVisibility",v)
+                shader.setFloatUniform("uVisibility",prismVisibility)
                 shader.setFloatUniform("uMorph",m)
                 shader.setFloatUniform("uStrength",s.strength)
                 shader.setFloatUniform("uSpread",s.spread)
@@ -137,8 +143,8 @@ class MotionView(context: Context) : View(context) {
                 paint.color=Color.WHITE;paint.alpha=255;paint.shader=shader
                 canvas.drawRect(raster,paint)
                 paint.shader=null
-            } catch(_:Exception) { gpuFailed=true;paint.shader=null;fallback(canvas,shape,f,m,v) }
-        } else fallback(canvas,shape,f,m,v)
+            } catch(_:Exception) { gpuFailed=true;paint.shader=null;fallback(canvas,shape,f,m,prismVisibility) }
+        } else fallback(canvas,shape,f,m,prismVisibility)
         frameCount++;if(fpsTime==0L)fpsTime=now
         if(now-fpsTime>=1_000_000_000L){
             val fps=frameCount*1e9/(now-fpsTime)
