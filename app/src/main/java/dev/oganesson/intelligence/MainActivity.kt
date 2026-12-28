@@ -139,7 +139,11 @@ class MainActivity : ComponentActivity() {
     }
     @Composable private fun SettingsScreen() {
         var config by remember { mutableStateOf(prefs.load()) }
-        val update: (MotionSettings)->Unit = { config=it; prefs.save(it) }
+        val update: (MotionSettings)->Unit = {
+            val changed=config.assistGlassSnapshot!=it.assistGlassSnapshot
+            config=it;prefs.save(it)
+            if(changed)AssistantVoiceService.refreshGlassConsent(this)
+        }
         val tick=refresh
         val assistant=remember(tick) { isAssistant() }
         val voiceSelected=remember(tick) { AssistantVoiceService.isSelected(this) }
@@ -161,7 +165,7 @@ class MainActivity : ComponentActivity() {
             Text("Oganesson",fontSize=32.sp,fontWeight=FontWeight.Medium,letterSpacing=(-.9f).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
             Text("I N T E L L I G E N C E",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(10.dp))
-            Text("Motion & Interface  ·  0.1.6 alpha07",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+            Text("Motion & Interface  ·  0.1.7 alpha08",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(26.dp))
             Text("下部の操作バーからホーム画面でOgを起動、またはMotion Labで動作を確認できます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Text("標準アシスタントとして設定した後は、端末のアシスタント起動ジェスチャーや対応する電源ボタン操作で、ほかのアプリ上でもOgを呼び出せます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
@@ -178,6 +182,7 @@ class MainActivity : ComponentActivity() {
             Text("未取得の場合もマイクの音量反応を確認できます。文字起こしには音声モデル、または通信を許可したシステム認識が必要です。",fontSize=12.sp,color=muted,lineHeight=18.sp)
             SettingSwitch("端末内音声認識のみ", "OFFにすると端末のシステム音声認識を使用する場合があり、音声が外部へ送信されることがあります。",config.localSpeechOnly,reduced=reduced) {update(config.copy(localSpeechOnly=it))}
             Section("Liquid Prism")
+            SettingSwitch("画面の実際の屈折（試験機能）","有効にすると、標準アシスタント起動時にAndroidが許可した画面の静止画1枚を端末内でガラスの屈折だけに使用します。保存・送信・画面録画はしません。非対応端末では透過表示になります。",config.assistGlassSnapshot,reduced=reduced){update(config.copy(assistGlassSnapshot=it))}
             Text("カメラ付近の黒いプリズムをタップで音声入力、長押しで文字入力。戻る操作で閉じます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 MotionStyle.entries.forEach { mode ->
@@ -198,9 +203,9 @@ class MainActivity : ComponentActivity() {
             SettingSwitch("ハプティクス","操作に端末標準の振動を使用",config.haptics,reduced=reduced){update(config.copy(haptics=it))}
             TextButton(onClick={update(MotionSettings())}){Text("モーション設定を初期化")}
             Section("端末・プライバシー")
-            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.6-alpha07",fontSize=14.sp,color=muted,lineHeight=22.sp)
+            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.7-alpha08",fontSize=14.sp,color=muted,lineHeight=22.sp)
             Spacer(Modifier.height(12.dp))
-            Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画や他アプリの内容取得は行いません。",fontSize=13.sp,color=muted,lineHeight=21.sp)
+            Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画は行いません。画面の実際の屈折を明示的に有効化した場合に限り、OSが許可した起動時の静止画を描画に使用し、終了時に破棄します。",fontSize=13.sp,color=muted,lineHeight=21.sp)
             Spacer(Modifier.height(108.dp))
         }
         GlassActionDock(backdrop=backdrop,onLaunch={launchOverHome()},onLab={preview(true)},

@@ -3,6 +3,7 @@ package dev.oganesson.intelligence
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.drawable.ColorDrawable
@@ -21,9 +22,13 @@ class AssistantVoiceService : VoiceInteractionService() {
     override fun onReady() {
         super.onReady()
         if(destroyed) return
-        // Phase 01 intentionally does not acquire screenshots or AssistStructure.
-        setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT)
         current = this
+        refreshContextPolicy()
+    }
+    private fun refreshContextPolicy(){
+        val snapshot=MotionPreferences(this).load().assistGlassSnapshot
+        setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or
+            (if(snapshot)0 else VoiceInteractionSession.SHOW_WITH_SCREENSHOT))
     }
     override fun onShutdown() { if(current === this) current = null; super.onShutdown() }
     override fun onDestroy() { destroyed = true; if(current === this) current = null; super.onDestroy() }
@@ -34,12 +39,15 @@ class AssistantVoiceService : VoiceInteractionService() {
             isActiveService(context, ComponentName(context, AssistantVoiceService::class.java))
         }.getOrDefault(false)
         fun isReady(context: Context) = isSelected(context) && current != null
+        fun refreshGlassConsent(context:Context){if(isSelected(context))runCatching{current?.refreshContextPolicy()}}
         /** Called only by explicit user actions; not from a boot receiver. */
         fun requestSession(context: Context, manualMic: Boolean = false): Boolean {
             if(!isReady(context)) return false
             val service = current ?: return false
             return runCatching {
-                service.showSession(Bundle().apply { putBoolean(EXTRA_MANUAL_MIC,manualMic) },0)
+                service.refreshContextPolicy()
+                val flags=if(MotionPreferences(context).load().assistGlassSnapshot)VoiceInteractionSession.SHOW_WITH_SCREENSHOT else 0
+                service.showSession(Bundle().apply { putBoolean(EXTRA_MANUAL_MIC,manualMic) },flags)
                 true
             }.getOrDefault(false)
         }
@@ -53,6 +61,7 @@ class AssistantSessionService : VoiceInteractionSessionService() {
 class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteractionSession(sessionContext) {
     private var surface: AssistantSurface? = null
     private val compositionOwner=AssistantCompositionOwner()
+    private var acceptSnapshot=false
     init { setTheme(R.style.AssistantTheme) }
     override fun onCreateContentView(): View {
         val themed = android.view.ContextThemeWrapper(sessionContext,R.style.AssistantTheme)
@@ -72,6 +81,9 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
     override fun onShow(args: Bundle?, showFlags: Int) {
         window?.window?.decorView?.let { compositionOwner.install(it) }
         compositionOwner.start()
+        acceptSnapshot=MotionPreferences(sessionContext).load().assistGlassSnapshot &&
+            (showFlags and SHOW_WITH_SCREENSHOT)!=0 && (userDisabledShowContext and SHOW_WITH_SCREENSHOT)==0
+        surface?.setGlassSnapshot(null)
         super.onShow(args,showFlags)
         window?.window?.let { w ->
             compositionOwner.install(w.decorView)
@@ -101,8 +113,15 @@ class AssistantVoiceSession(private val sessionContext: Context) : VoiceInteract
         }
         outInsets.touchableRegion.set(region)
     }
-    override fun onHide() { surface?.shutdown();compositionOwner.stop();super.onHide() }
-    override fun onDestroy() { surface?.shutdown();surface=null;compositionOwner.destroy();super.onDestroy() }
+    override fun onHandleScreenshot(screenshot:Bitmap?) {
+        super.onHandleScreenshot(screenshot)
+        if(acceptSnapshot&&MotionPreferences(sessionContext).load().assistGlassSnapshot){
+            // One system-provided frame, no persistence, transmission, OCR or AI use.
+            surface?.setGlassSnapshot(screenshot)
+        }
+    }
+    override fun onHide() { acceptSnapshot=false;surface?.shutdown();compositionOwner.stop();super.onHide() }
+    override fun onDestroy() { acceptSnapshot=false;surface?.shutdown();surface=null;compositionOwner.destroy();super.onDestroy() }
     override fun onBackPressed() { surface?.dismiss() ?: hide() }
-    override fun onCloseSystemDialogs() { surface?.shutdown(); hide() }
+    override fun onCloseSystemDialogs() { acceptSnapshot=false;surface?.shutdown(); hide() }
 }

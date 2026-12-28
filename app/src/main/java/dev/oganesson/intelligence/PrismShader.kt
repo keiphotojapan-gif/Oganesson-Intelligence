@@ -73,7 +73,7 @@ half4 main(float2 p) {
     float rim=exp(-abs(sd)/(1.1*uDp));
     float neutralRim=rim*(.07+.54*smoothstep(-.12,.75,uv.y))*(.70+.30*fresnel);
     glass=mix(glass,float3(.97,.98,1.0),neutralRim);
-    float orbAlpha=mix(.78,.985,upper)+.09*lowerFocus;
+    float orbAlpha=mix(.42,.995,upper)+.10*lowerFocus;
     orbAlpha=clamp(orbAlpha+neutralRim*.12,.0,.995);
     // Panel prioritizes legibility. Keep the rainbow at its lower internal highlight only.
     float panelGradient=smoothstep(-.7,1.0,uv.y);
@@ -81,7 +81,7 @@ half4 main(float2 p) {
     float panelCaustic=gauss(uv.y-.80,.055)*envelope*.13*uStrength;
     panelColor+=float3(.80,.80,.82)*panelCaustic;
     panelColor=mix(panelColor,float3(.83,.85,.89),rim*(.10+.17*panelGradient));
-    float panelAlpha=mix(.98,.82,panelGradient*uGlass);
+    float panelAlpha=mix(.77,.69,panelGradient*uGlass);
     float alpha=mask*mix(orbAlpha,panelAlpha,uMorph)*uVisibility;
     float3 rgb=mix(glass,panelColor,uMorph);
     // Subtle neutral shadow is localized, not a full-screen emission.

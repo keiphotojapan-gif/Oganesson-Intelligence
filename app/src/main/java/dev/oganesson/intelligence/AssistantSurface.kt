@@ -6,6 +6,7 @@ import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import androidx.compose.ui.graphics.toArgb
 import android.graphics.Color
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
@@ -43,6 +44,7 @@ import kotlin.math.min
 class AssistantSurface(context: Context, private val lab: Boolean = false, private val systemFloating: Boolean = false, private val close: () -> Unit) : FrameLayout(context) {
     val motion = MotionView(context)
     private val glassHost=GlassPanelHost(context)
+    private val cameraCover=CameraCoverView(context)
     private val scrollView=ScrollView(context).apply { isFillViewport=false;clipToPadding=false;isVerticalScrollBarEnabled=false }
     private val settingsStore = MotionPreferences(context)
     private val handler = Handler(Looper.getMainLooper())
@@ -98,7 +100,10 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         clipChildren=false
         addView(motion, LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         addView(glassHost,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
+        addView(cameraCover,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
+        motion.glassSource={glassHost.sourceDescription()}
         motion.onGlassFrame={frame->
+            cameraCover.present(frame?.cameraCover,frame?.visibility?:0f)
             if(frame!=null&&!isCompact()){
                 val t=((frame.morph-.24f)/.54f).coerceIn(0f,1f)
                 panel.alpha=t*t*(3f-2f*t)*frame.visibility
@@ -151,6 +156,8 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         orbControl.visibility=if(compact&&alive)VISIBLE else GONE
         scroll.visibility=if(compact)INVISIBLE else VISIBLE
         val lp=scroll.layoutParams as LayoutParams
+        // Only content obeys the safe text inset. The optical camera shoulder
+        // is rendered independently above it in all assistant states.
         val top=safe.top+dp(4)
         val widthLimit=min(dp(560),max(1,width-safe.left-safe.right-dp(20)))
         val hLimit=max(dp(88),height-top-max(safe.bottom,imeBottom)-dp(if(lab) 212 else 14))
@@ -167,10 +174,13 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         if(alive&&v.visibility==VISIBLE&&v.width>0)r.union(Rect(v.left,v.top,v.right,v.bottom))
         return r
     }
+    fun setGlassSnapshot(bitmap:Bitmap?){
+        glassHost.setSnapshot(if(alive&&activeSettings.assistGlassSnapshot)bitmap else null)
+    }
     fun open(autoListen: Boolean = false) {
         if(alive && current!=OgState.DISMISSING) return
         handler.removeCallbacksAndMessages(null)
-        activeSettings=settingsStore.load(); motion.settings=activeSettings;glassHost.configure(activeSettings)
+        activeSettings=settingsStore.load(); motion.settings=activeSettings;glassHost.configure(activeSettings);glassHost.setSnapshot(null)
         pendingAutoListen=systemFloating && autoListen && activeSettings.autoListenOnInvoke && SpeechEngine.hasPermission(context)
         waveform.setLevel(0f);timer.text="Og";lastPanelMode=false
         alive=true; visibility=VISIBLE; panel.visibility=VISIBLE; panel.alpha=0f; panel.translationY=0f
@@ -387,6 +397,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         handler.postDelayed({ shutdown(); close() },if(activeSettings.reduceMotion)0L else 340L)
     }
     fun shutdown() {
+        glassHost.setSnapshot(null);cameraCover.present(null,0f)
         alive=false; pendingAutoListen=false; handler.removeCallbacksAndMessages(null); panel.animate().cancel(); stopSpeech(); tts?.stop(); tts?.shutdown(); tts=null; ttsReady=false; motion.halt(); waveform.setLevel(0f);onPanelModeChanged?.invoke(false);visibility=GONE
     }
     override fun onAttachedToWindow() {

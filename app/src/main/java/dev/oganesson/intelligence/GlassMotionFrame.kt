@@ -5,5 +5,8 @@ package dev.oganesson.intelligence
 data class GlassMotionFrame(
     val left:Float,val top:Float,val width:Float,val height:Float,
     val visibility:Float,val morph:Float,val audio:Float,val phase:Float,
-    val glass:Float,val strength:Float,val spread:Float
+    val glass:Float,val strength:Float,val spread:Float,
+    val cameraCover:CameraCover?=null,
+    val screenX:Float=0f,val screenY:Float=0f,
+    val screenWidth:Int=0,val screenHeight:Int=0
 )

@@ -19,7 +19,8 @@ data class MotionSettings(
     val localSpeechOnly: Boolean = true,
     val autoListenOnInvoke: Boolean = true,
     val cameraOffsetX: Float = 0f,
-    val cameraOffsetY: Float = 0f
+    val cameraOffsetY: Float = 0f,
+    val assistGlassSnapshot:Boolean = false
 )
 
 class SpringValue(initial: Float = 0f) {

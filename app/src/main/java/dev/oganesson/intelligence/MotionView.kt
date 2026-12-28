@@ -28,6 +28,9 @@ class MotionView(context: Context) : View(context) {
     private val windowOrigin = IntArray(2)
     private var originX = 0f
     private var originY = 0f
+    private val displaySize=Point()
+    private var screenWidth=0
+    private var screenHeight=0
     private val panel = RectF()
     private val compact = RectF()
     private val shape = RectF()
@@ -36,10 +39,11 @@ class MotionView(context: Context) : View(context) {
     var onDiagnostics: ((String) -> Unit)? = null
     var onGlassFrame: ((GlassMotionFrame?)->Boolean)? = null
     private var glassActive=false
+    var glassSource:()->String={"local optics"}
     var settings: MotionSettings
         get() = engine.settings
         set(value) { engine.settings = value; invalidate() }
-    val rendererName: String get() = if(glassActive)"Backdrop live motion" else if(shader == null || gpuFailed) "Prism Canvas" else "Prism AGSL"
+    val rendererName: String get() = if(glassActive)"Backdrop submitted: ${glassSource()}" else if(shader == null || gpuFailed) "Prism Canvas" else "Prism AGSL"
     fun state(next: OgState) { engine.transition(next); running = true; invalidate() }
     fun amplitude(value: Float) { engine.setAudio(value) }
     fun panelBounds(rect: RectF) { if(panel!=rect){panel.set(rect);invalidate()} }
@@ -54,6 +58,10 @@ class MotionView(context: Context) : View(context) {
         if(!isAttachedToWindow || width<=0)return false
         getLocationOnScreen(screenOrigin)
         getLocationInWindow(windowOrigin)
+        @Suppress("DEPRECATION")
+        val size=runCatching { display?.getRealSize(displaySize);displaySize }.getOrNull()
+        screenWidth=size?.x?.takeIf{it>0}?:width
+        screenHeight=size?.y?.takeIf{it>0}?:height
         val nx=screenOrigin[0].toFloat()
         val ny=screenOrigin[1].toFloat()
         val root=rootWindowInsets ?: deliveredInsets
@@ -112,9 +120,13 @@ class MotionView(context: Context) : View(context) {
         val x=mix(cx,dest.centerX(),m); val y=mix(cy,dest.centerY(),m)
         val w=max(1f,mix(hw,dest.width()/2,m)); val h=max(1f,mix(hh,dest.height()/2,m))
         shape.set(x-w,y-h,x+w,y+h)
-        glassActive=onGlassFrame?.invoke(GlassMotionFrame(shape.left,shape.top,shape.width(),shape.height(),v,m,f.audio,f.phase,s.glass,s.strength,s.spread))==true
-        // The underlying AGSL is now a restrained optical support/neck, not the primary surface.
-        val prismVisibility=if(glassActive)v*.20f else v
+        val localCamera=cameraOnScreen?.let{CameraBox(it.left-originX,it.top-originY,it.right-originX,it.bottom-originY)}
+        val cover=CameraCoverGeometry.calculate(CameraBox(shape.left,shape.top,shape.right,shape.bottom),localCamera,ax,ay,d,width.toFloat(),height.toFloat())
+        glassActive=onGlassFrame?.invoke(GlassMotionFrame(shape.left,shape.top,shape.width(),shape.height(),v,m,f.audio,f.phase,s.glass,s.strength,s.spread,
+            cover,shape.left+originX,shape.top+originY,screenWidth,screenHeight))==true
+        // Do not draw a second opaque gradient beneath transparent Backdrop.
+        // The independent black camera mask is above both renderers.
+        val prismVisibility=if(glassActive)0f else v
         // The black cap visually surrounds the physical hole; system icons remain OS-owned.
         val join=if(!placement.detected || abs(ax-c.centerX())>c.width()*.37f)0f else (1f-m)*v
         val edge=when(s.style){MotionStyle.ORB->0f;MotionStyle.FUSION->.018f;MotionStyle.EDGE->.055f}*f.edge*v*s.strength
@@ -126,7 +138,9 @@ class MotionView(context: Context) : View(context) {
         }
         raster.set(min(shape.left,ax-16*d)-25*d,min(shape.top,ay)-20*d,max(shape.right,ax+16*d)+25*d,shape.bottom+32*d)
         raster.intersect(0f,0f,width.toFloat(),height.toFloat())
-        if(shader!=null && !gpuFailed && canvas.isHardwareAccelerated) {
+        if(prismVisibility<=.001f) {
+            // Glass host owns the material. No double tint or ghost perimeter.
+        } else if(shader!=null && !gpuFailed && canvas.isHardwareAccelerated) {
             try {
                 shader.setFloatUniform("uShape",x,y,w,h)
                 shader.setFloatUniform("uAnchor",ax,ay,seedW,join)
@@ -161,8 +175,8 @@ class MotionView(context: Context) : View(context) {
         path.reset();path.addRoundRect(b,r,r,Path.Direction.CW)
         canvas.save();canvas.clipPath(path)
         val top=Color.BLACK
-        val middle=if(m>.5f)Color.argb(242,28,28,30) else Color.argb(195,98,102,111)
-        val bottom=if(m>.5f)Color.argb(225,44,44,46) else Color.argb(238,246,246,248)
+        val middle=if(m>.5f)Color.argb(174,18,18,20) else Color.argb(96,90,90,94)
+        val bottom=if(m>.5f)Color.argb(188,28,28,30) else Color.argb(115,246,246,248)
         paint.color=Color.WHITE;paint.shader=LinearGradient(b.centerX(),b.top,b.centerX(),b.bottom,intArrayOf(top,middle,bottom),floatArrayOf(0f,.57f,1f),Shader.TileMode.CLAMP);paint.alpha=(v*255).roundToInt();canvas.drawRect(b,paint)
         paint.shader=null
         val fade=(1f-m)*v*settings.strength
