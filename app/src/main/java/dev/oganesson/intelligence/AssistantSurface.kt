@@ -241,7 +241,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         if(t.speak(lastResponse,TextToSpeech.QUEUE_FLUSH,null,"og-${System.currentTimeMillis()}")==TextToSpeech.ERROR) error("読み上げを開始できませんでした。")
     }
     fun dismiss() {
-        if(!alive)return
+        if(!alive||current==OgState.DISMISSING)return
         stopSpeech(); tts?.stop(); hideKeyboard(); state(OgState.DISMISSING)
         onPanelModeChanged?.invoke(false)
         panel.animate().alpha(0f).setDuration(if(activeSettings.reduceMotion)0L else 220L).start()

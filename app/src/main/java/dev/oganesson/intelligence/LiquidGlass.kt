@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -88,8 +89,8 @@ class GlassPanelHost(context:Context):FrameLayout(context) {
     fun configure(settings:MotionSettings){intensity=settings.glass;reduced=settings.reduceMotion||settings.powerSaving}
     fun blend(value:Float):Float {
         val next=if(isAttachedToWindow&&isHardwareAccelerated&&width>0&&height>0)value.coerceIn(0f,1f)else 0f
-        if(kotlin.math.abs(alpha-next)>.002f||next==0f||next==1f)alpha=next
-        return next
+        if(alpha!=next && (kotlin.math.abs(alpha-next)>.002f||next==0f||next==1f))alpha=next
+        return alpha
     }
 }
 
@@ -132,7 +133,7 @@ class AssistantCompositionOwner:SavedStateRegistryOwner {
 @Composable private fun DockAction(label:String,primary:Boolean,onClick:()->Unit,reduced:Boolean,modifier:Modifier) {
     val source=remember{MutableInteractionSource()}
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if(pressed&&!reduced).96f else 1f,spring(stiffness=500f),label="dockPress")
+    val scale by animateFloatAsState(if(pressed&&!reduced).96f else 1f,if(reduced)snap() else spring(stiffness=500f),label="dockPress")
     Box(modifier.heightIn(min=54.dp).graphicsLayer{scaleX=scale;scaleY=scale}
         .clip(RoundedCornerShape(26.dp))
         .background(if(primary)Color.White else if(pressed)Color.White.copy(alpha=.14f)else Color.Transparent)
@@ -150,7 +151,7 @@ class AssistantCompositionOwner:SavedStateRegistryOwner {
     val dragged by source.collectIsDraggedAsState()
     val active=(pressed||dragged)&&!reduced
     val backdrop=rememberCanvasBackdrop { drawRect(Brush.horizontalGradient(listOf(Color(0xFF85858C),Color(0xFF34343A)))) }
-    val scale by animateFloatAsState(if(active)1.13f else 1f,spring(stiffness=600f),label="sliderThumb")
+    val scale by animateFloatAsState(if(active)1.13f else 1f,if(reduced)snap() else spring(stiffness=600f),label="sliderThumb")
     val colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=Color(0xFFE7E7EA),inactiveTrackColor=Color(0xFF34343A))
     Slider(value=value,onValueChange=onValueChange,valueRange=valueRange,interactionSource=source,
         colors=colors,modifier=Modifier.fillMaxWidth(),
@@ -169,7 +170,7 @@ class AssistantCompositionOwner:SavedStateRegistryOwner {
     val source=remember{MutableInteractionSource()}
     val pressed by source.collectIsPressedAsState()
     val active=pressed&&!reduced
-    val fraction by animateFloatAsState(if(checked)1f else 0f,spring(stiffness=500f),label="togglePosition")
+    val fraction by animateFloatAsState(if(checked)1f else 0f,if(reduced)snap() else spring(stiffness=500f),label="togglePosition")
     val backdrop=rememberCanvasBackdrop{drawRect(if(checked)Color(0xFF34C759)else Color(0xFF55555C))}
     Box(Modifier.size(56.dp,48.dp).toggleable(value=checked,interactionSource=source,indication=null,role=Role.Switch,onValueChange=onCheckedChange),contentAlignment=Alignment.CenterStart) {
         Box(Modifier.size(52.dp,30.dp).clip(CircleShape).background(if(checked)Color(0xFF34C759)else Color(0xFF414148)))

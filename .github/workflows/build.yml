@@ -40,16 +40,26 @@ jobs:
         with:
           gradle-version: '8.13'
       - run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Print full lint findings after failure
+        if: failure()
+        shell: bash
+        run: |
+          report="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+          if [[ -f "$report" ]]; then
+            echo "::group::Android Lint findings"
+            cat "$report"
+            echo "::endgroup::"
+          fi
       - name: Verify and name APK
         run: |
           mkdir -p output
-          cp app/build/outputs/apk/debug/app-debug.apk output/Oganesson-Intelligence-0.1.4-alpha05-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output/Oganesson-Intelligence-0.1.5-alpha06-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs output/*.apk
           cd output
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Oganesson-Intelligence-0.1.4-alpha05-debug
+          name: Oganesson-Intelligence-0.1.5-alpha06-debug
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

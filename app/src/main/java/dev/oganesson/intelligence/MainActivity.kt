@@ -1,7 +1,6 @@
 package dev.oganesson.intelligence
 
 import android.Manifest
-import android.app.Activity
 import android.app.role.RoleManager
 import android.content.Intent
 import android.os.Build
@@ -11,6 +10,7 @@ import android.os.Looper
 import android.widget.Toast
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
         val mic=remember(tick) { SpeechEngine.hasPermission(this) }
         val local=remember(tick) { SpeechEngine.localAvailable(this) }
         val muted=Color(0xffa1a1aa)
+        val reduced=config.reduceMotion||config.powerSaving
         val backdrop=rememberLayerBackdrop { drawRect(Color.Black);drawContent() }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=16.dp)) {
@@ -99,16 +100,16 @@ class MainActivity : ComponentActivity() {
             Text("Oganesson",fontSize=32.sp,fontWeight=FontWeight.Medium,letterSpacing=(-.9f).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
             Text("I N T E L L I G E N C E",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(10.dp))
-            Text("Motion & Interface  ·  0.1.4 alpha05",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+            Text("Motion & Interface  ·  0.1.5 alpha06",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(26.dp))
             Text("下部の操作バーからホーム画面でOgを起動、またはMotion Labで動作を確認できます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Text("標準アシスタントとして設定した後は、端末のアシスタント起動ジェスチャーや対応する電源ボタン操作で、ほかのアプリ上でもOgを呼び出せます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Section("システム統合")
             SettingAction("標準アシスタント",if(voiceSelected)"システム音声サービス選択済み" else if(assistant)"登録済み / 音声サービス未選択" else "未登録",if(assistant)"設定" else "登録") { requestAssistant() }
-            SettingSwitch("呼び出し時に音声入力","標準アシスタントの呼び出し時だけ、許可済みのマイクを自動で使用します。非表示時は収音しません。",config.autoListenOnInvoke){update(config.copy(autoListenOnInvoke=it))}
+            SettingSwitch("呼び出し時に音声入力","標準アシスタントの呼び出し時だけ、許可済みのマイクを自動で使用します。非表示時は収音しません。",config.autoListenOnInvoke,reduced=reduced){update(config.copy(autoListenOnInvoke=it))}
             SettingAction("マイク",if(mic)"許可済み" else "未許可",if(mic)"設定" else "許可") { if(mic) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName"))) else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
             Text("端末内音声認識：${if(local)"利用可能" else "未対応またはモデル未導入"}",fontSize=13.sp,color=muted,modifier=Modifier.padding(vertical=8.dp))
-            SettingSwitch("端末内音声認識のみ", "OFFにすると端末のシステム音声認識を使用する場合があり、音声が外部へ送信されることがあります。",config.localSpeechOnly) { update(config.copy(localSpeechOnly=it)) }
+            SettingSwitch("端末内音声認識のみ", "OFFにすると端末のシステム音声認識を使用する場合があり、音声が外部へ送信されることがあります。",config.localSpeechOnly,reduced=reduced) {update(config.copy(localSpeechOnly=it))}
             Section("Liquid Prism")
             Text("カメラ付近の黒いプリズムをタップで音声入力、長押しで文字入力。戻る操作で閉じます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -117,20 +118,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Text("インカメラ位置は自動検出します。位置情報が端末から取得できない場合のみ、下の微調整を使用してください。負の上下値は上方向です。",fontSize=12.sp,color=muted,lineHeight=18.sp)
-            CameraOffsetSlider("カメラ位置・左右",config.cameraOffsetX,-40f..40f){update(config.copy(cameraOffsetX=it))}
-            CameraOffsetSlider("カメラ位置・上下",config.cameraOffsetY,-28f..40f){update(config.copy(cameraOffsetY=it))}
+            CameraOffsetSlider("カメラ位置・左右",config.cameraOffsetX,-40f..40f,reduced=reduced){update(config.copy(cameraOffsetX=it))}
+            CameraOffsetSlider("カメラ位置・上下",config.cameraOffsetY,-28f..40f,reduced=reduced){update(config.copy(cameraOffsetY=it))}
             TextButton(onClick={update(config.copy(cameraOffsetX=0f,cameraOffsetY=0f))}){Text("カメラ位置を自動に戻す")}
-            SettingSlider("内部プリズム光",config.strength,0f..1f) { update(config.copy(strength=it)) }
-            SettingSlider("影の広がり",config.spread,0f..1f) { update(config.copy(spread=it)) }
-            SettingSlider("アニメーション速度",config.speed,.5f..2f) { update(config.copy(speed=it)) }
-            SettingSlider("音声への反応",config.audioResponse,0f..2f) { update(config.copy(audioResponse=it)) }
-            SettingSlider("ガラス表現",config.glass,0f..1f) { update(config.copy(glass=it)) }
-            SettingSwitch("動きを減らす","形状変化と音声による動きを軽減",config.reduceMotion){update(config.copy(reduceMotion=it))}
-            SettingSwitch("省電力モード","描画頻度を約30fpsに制限",config.powerSaving){update(config.copy(powerSaving=it))}
-            SettingSwitch("ハプティクス","操作に端末標準の振動を使用",config.haptics){update(config.copy(haptics=it))}
+            SettingSlider("内部プリズム光",config.strength,0f..1f,reduced=reduced) { update(config.copy(strength=it)) }
+            SettingSlider("影の広がり",config.spread,0f..1f,reduced=reduced) { update(config.copy(spread=it)) }
+            SettingSlider("アニメーション速度",config.speed,.5f..2f,reduced=reduced) { update(config.copy(speed=it)) }
+            SettingSlider("音声への反応",config.audioResponse,0f..2f,reduced=reduced) { update(config.copy(audioResponse=it)) }
+            SettingSlider("ガラス表現",config.glass,0f..1f,reduced=reduced) { update(config.copy(glass=it)) }
+            SettingSwitch("動きを減らす","形状変化と音声による動きを軽減",config.reduceMotion,reduced=reduced){update(config.copy(reduceMotion=it))}
+            SettingSwitch("省電力モード","描画頻度を約30fpsに制限",config.powerSaving,reduced=reduced){update(config.copy(powerSaving=it))}
+            SettingSwitch("ハプティクス","操作に端末標準の振動を使用",config.haptics,reduced=reduced){update(config.copy(haptics=it))}
             TextButton(onClick={update(MotionSettings())}){Text("モーション設定を初期化")}
             Section("端末・プライバシー")
-            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.4-alpha05",fontSize=14.sp,color=muted,lineHeight=22.sp)
+            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.5-alpha06",fontSize=14.sp,color=muted,lineHeight=22.sp)
             Spacer(Modifier.height(12.dp))
             Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画や他アプリの内容取得は行いません。",fontSize=13.sp,color=muted,lineHeight=21.sp)
             Spacer(Modifier.height(108.dp))
@@ -144,14 +145,14 @@ class MainActivity : ComponentActivity() {
     @Composable private fun SettingAction(label:String,desc:String,action:String,onClick:()->Unit) {
         Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){ Column(Modifier.weight(1f)){Text(label,fontSize=16.sp);Text(desc,fontSize=12.sp,color=Color(0xffa1a1aa))};TextButton(onClick=onClick){Text(action)} }; HorizontalDivider(color=Color(0xff27272d))
     }
-    @Composable private fun SettingSwitch(label:String,desc:String,checked:Boolean,onChange:(Boolean)->Unit){
-        Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).padding(end=10.dp)){Text(label,fontSize=16.sp);Text(desc,fontSize=12.sp,color=Color(0xffa1a1aa),lineHeight=18.sp)};OgLiquidToggle(checked,onChange)};HorizontalDivider(color=Color(0xff27272d))
+    @Composable private fun SettingSwitch(label:String,desc:String,checked:Boolean,reduced:Boolean,onChange:(Boolean)->Unit){
+        Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).padding(end=10.dp)){Text(label,fontSize=16.sp);Text(desc,fontSize=12.sp,color=Color(0xffa1a1aa),lineHeight=18.sp)};OgLiquidToggle(checked,onChange,reduced=reduced)};HorizontalDivider(color=Color(0xff27272d))
     }
-    @Composable private fun CameraOffsetSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,change:(Float)->Unit){
-        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${value.toInt()} dp",fontSize=13.sp,color=Color(0xffa1a1aa))};OgLiquidSlider(value=value,onValueChange={change(kotlin.math.round(it))},valueRange=range)
+    @Composable private fun CameraOffsetSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,reduced:Boolean,change:(Float)->Unit){
+        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${value.toInt()} dp",fontSize=13.sp,color=Color(0xffa1a1aa))};OgLiquidSlider(value=value,onValueChange={change(kotlin.math.round(it))},valueRange=range,reduced=reduced)
     }
-    @Composable private fun SettingSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,change:(Float)->Unit){
-        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${(value*100).toInt()}%",fontSize=13.sp,color=Color(0xffa1a1aa))};OgLiquidSlider(value=value,onValueChange=change,valueRange=range)
+    @Composable private fun SettingSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,reduced:Boolean,change:(Float)->Unit){
+        Row(Modifier.fillMaxWidth().padding(top=12.dp)){Text(label,fontSize=15.sp,modifier=Modifier.weight(1f));Text("${(value*100).toInt()}%",fontSize=13.sp,color=Color(0xffa1a1aa))};OgLiquidSlider(value=value,onValueChange=change,valueRange=range,reduced=reduced)
     }
 }
 
@@ -164,8 +165,13 @@ class PreviewActivity : ComponentActivity() {
         window.navigationBarColor=android.graphics.Color.TRANSPARENT
         window.decorView.setBackgroundColor(0xff08080e.toInt())
         surface=AssistantSurface(this,intent.getBooleanExtra("lab",false)){finish()}.also {setContentView(it);it.open()}
+        onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
+            override fun handleOnBackPressed(){
+                val current=surface
+                if(current!=null)current.dismiss() else finish()
+            }
+        })
     }
-    @Deprecated("Android legacy back callback") override fun onBackPressed(){surface?.dismiss()?:finish()}
     override fun onStop(){surface?.shutdown();super.onStop(); if(!isChangingConfigurations)finish()}
     override fun onDestroy(){surface?.shutdown();surface=null;super.onDestroy()}
 }
@@ -185,8 +191,13 @@ class AssistEntryActivity : ComponentActivity() {
         window.statusBarColor=android.graphics.Color.TRANSPARENT
         window.navigationBarColor=android.graphics.Color.TRANSPARENT
         surface=AssistantSurface(this,false,systemFloating=true){finish()}.also {setContentView(it);it.open(autoListen=false)}
+        onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
+            override fun handleOnBackPressed(){
+                val current=surface
+                if(current!=null)current.dismiss() else finish()
+            }
+        })
     }
-    @Deprecated("Android legacy back callback") override fun onBackPressed(){surface?.dismiss()?:finish()}
     override fun onStop(){surface?.shutdown();super.onStop();if(!isChangingConfigurations)finish()}
     override fun onDestroy(){surface?.shutdown();surface=null;super.onDestroy()}
 }

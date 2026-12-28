@@ -27,3 +27,7 @@ Kyant0/AndroidLiquidGlass, Android-native Backdrop 1.0.2, Apache License 2.0. Th
 
 ## Acceptance tests
 CI compile / unit tests / lint / APK signature. Real device: assistant from Home and another app, camera cutout unaffected, expand/collapse and re-invoke, no full screen blur, microphone state, IME, touch targets, scroll behind dock, pressed/dragged slider and switch, reduce-motion/power-saving, compositor fallback. Compare dark and light launcher backgrounds. Never declare visual parity without a real-device capture.
+
+## Alpha 06 validation fixes
+
+Run 7 passed dependency resolution, Kotlin compilation, unit tests and APK assembly; Android Lint reported 2 errors, 30 warnings and 1 hint. The two ComponentActivity Back handlers are replaced with lifecycle-bound `OnBackPressedDispatcher` callbacks (https://developer.android.com/guide/navigation/navigation-custom-back), rather than suppressing MissingSuperCall. Animated dismissal is idempotent. All setting sliders/toggles receive the existing reduced-effects preference, and dock/toggle/thumb animation uses snap in reduced mode. The crossfade uses the actual host alpha and avoids redundant endpoint assignments. CI prints the full lint report on future failures. Remaining warnings and new run status must be assessed from the next CI result; real-device visual quality remains unverified.
