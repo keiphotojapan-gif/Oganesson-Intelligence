@@ -8,19 +8,20 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.util.Log
 import kotlin.math.min
 
 /** Original AGSL implementation. Sample real pixels if Android supplies an authorized
  * screenshot, or a local optical field otherwise. No screen capture is done here. */
 class RefractiveOptics(private val snapshot:Bitmap?,private val testPattern:Boolean) {
-    private val program=runCatching{RuntimeShader(SOURCE)}.getOrNull()
+    private val program=runCatching{RuntimeShader(SOURCE)}.onFailure{Log.w("OgOptics","AGSL compilation failed; using Backdrop source fallback",it)}.getOrNull()
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var failed=false
     init {
         val input=if(snapshot!=null&&!snapshot.isRecycled)
             BitmapShader(snapshot,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
         else LinearGradient(0f,0f,1f,1f,Color.BLACK,Color.BLACK,Shader.TileMode.CLAMP)
-        runCatching{program?.setInputShader("uBackdrop",input)}.onFailure{failed=true}
+        runCatching{program?.setInputShader("uBackdrop",input)}.onFailure{failed=true;Log.w("OgOptics","Unable to bind optical input shader",it)}
     }
     fun draw(canvas:Canvas,width:Float,height:Float,frame:GlassMotionFrame,density:Float,validImage:Boolean):Boolean {
         val shader=program?:return false
@@ -42,7 +43,7 @@ class RefractiveOptics(private val snapshot:Bitmap?,private val testPattern:Bool
             canvas.drawRect(0f,0f,width,height,paint)
             paint.shader=null
             true
-        }catch(_:Exception){paint.shader=null;failed=true;false}
+        }catch(error:Exception){paint.shader=null;failed=true;Log.w("OgOptics","Optical drawing failed; using Backdrop source fallback",error);false}
     }
     companion object {
         // Inspired by geometric optics, not a copy of proprietary shaders.

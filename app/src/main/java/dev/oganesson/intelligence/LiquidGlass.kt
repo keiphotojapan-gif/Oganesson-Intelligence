@@ -169,15 +169,14 @@ private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
  * Motion Lab uses an explicit synthetic chart for the optics test. */
 class GlassPanelHost(context:Context,private val testPattern:Boolean=false):FrameLayout(context) {
     private var frame by mutableStateOf<GlassMotionFrame?>(null)
-    private var snapshot by mutableStateOf<Bitmap?>(null)
-    private var reduced=false
+    private var capturedBitmap by mutableStateOf<Bitmap?>(null)
     private var ready=false
     private val compose=ComposeView(context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         setContent {
             SideEffect{ready=true}
             Box(Modifier.fillMaxSize()){
-                frame?.let{if(it.visibility>.003f)MotionGlass(it,snapshot,testPattern)}
+                frame?.let{if(it.visibility>.003f)MotionGlass(it,capturedBitmap,testPattern)}
             }
         }
     }
@@ -187,20 +186,20 @@ class GlassPanelHost(context:Context,private val testPattern:Boolean=false):Fram
         addView(compose,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
     }
     // Reduce Motion controls animation in MotionModel; it must not silently remove the material.
-    fun configure(settings:MotionSettings){reduced=settings.powerSaving}
-    fun setSnapshot(bitmap:Bitmap?){snapshot=bitmap?.takeUnless{it.isRecycled}}
+    fun configure(@Suppress("UNUSED_PARAMETER") settings:MotionSettings){ /* Motion settings are applied by MotionView. */ }
+    fun setSnapshot(bitmap:Bitmap?){capturedBitmap=bitmap?.takeUnless{it.isRecycled}}
     fun sourceDescription():String=when {
-        frame?.let{matchesDisplay(snapshot,it)}==true->"authorized snapshot (single frame)"
+        frame?.let{matchesDisplay(capturedBitmap,it)}==true->"authorized snapshot (single frame)"
         testPattern->"Motion Lab test chart"
         else->"local optical field; no launcher pixels"
     }
     fun present(next:GlassMotionFrame?):Boolean{
         val available=ready&&isAttachedToWindow&&isHardwareAccelerated&&width>0&&height>0
         frame=if(available)next else null
-        if(next==null)snapshot=null
+        if(next==null)capturedBitmap=null
         return available&&next!=null
     }
-    override fun onDetachedFromWindow(){frame=null;snapshot=null;ready=false;super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){frame=null;capturedBitmap=null;ready=false;super.onDetachedFromWindow()}
 }
 
 /** VoiceInteractionSession has no ComponentActivity lifecycle. Supply real view-tree owners. */
