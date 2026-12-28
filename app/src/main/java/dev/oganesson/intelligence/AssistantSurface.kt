@@ -186,6 +186,10 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         if(alive&&v.visibility==VISIBLE&&v.width>0)r.union(Rect(v.left,v.top,v.right,v.bottom))
         return r
     }
+    /** Only called by our own launcher after PixelCopy of its own content. */
+    fun setLauncherBackground(bitmap:Bitmap?){
+        glassHost.setLauncherImage(if(alive&&current!=OgState.DISMISSING)bitmap else null)
+    }
     fun setGlassSnapshot(bitmap:Bitmap?):Boolean {
         val allowed=alive&&current!=OgState.DISMISSING&&activeSettings.assistGlassSnapshot
         val accepted=if(allowed)bitmap?.takeUnless{it.isRecycled||it.width<=0||it.height<=0} else null
@@ -195,7 +199,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
     fun open(autoListen: Boolean = false) {
         if(alive && current!=OgState.DISMISSING) return
         handler.removeCallbacksAndMessages(null)
-        activeSettings=settingsStore.load(); motion.settings=activeSettings;glassHost.configure(activeSettings);glassHost.setSnapshot(null)
+        activeSettings=settingsStore.load(); motion.settings=activeSettings;glassHost.configure(activeSettings);glassHost.setSnapshot(null);glassHost.setLauncherImage(null)
         pendingAutoListen=systemFloating && autoListen && activeSettings.autoListenOnInvoke && SpeechEngine.hasPermission(context)
         waveform.setLevel(0f);timer.text="Og";lastPanelMode=false
         alive=true; visibility=VISIBLE; panel.visibility=VISIBLE; panel.alpha=0f; panel.translationY=0f
@@ -412,7 +416,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         handler.postDelayed({ shutdown(); close() },if(activeSettings.reduceMotion)0L else 340L)
     }
     fun shutdown() {
-        glassHost.setSnapshot(null);cameraCover.present(null,0f)
+        glassHost.setSnapshot(null);glassHost.setLauncherImage(null);cameraCover.present(null,0f)
         alive=false; pendingAutoListen=false; handler.removeCallbacksAndMessages(null); panel.animate().cancel(); stopSpeech(); tts?.stop(); tts?.shutdown(); tts=null; ttsReady=false; motion.halt(); waveform.setLevel(0f);onPanelModeChanged?.invoke(false);visibility=GONE
     }
     override fun onAttachedToWindow() {

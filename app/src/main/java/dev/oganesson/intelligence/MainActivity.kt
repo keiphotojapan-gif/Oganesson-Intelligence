@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private var refresh by mutableIntStateOf(0)
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+    private val homeRoleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
     private lateinit var prefs: MotionPreferences
     private var modelRecognizer:SpeechRecognizer?=null
     private var modelStatus by mutableStateOf("未確認")
@@ -121,7 +122,14 @@ class MainActivity : ComponentActivity() {
     }
     private fun openAssistantSettings() { runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
     private fun preview(lab:Boolean) { startActivity(Intent(this,PreviewActivity::class.java).putExtra("lab",lab)) }
+    private fun requestHomeRole(){
+        val manager=getSystemService(RoleManager::class.java)
+        if(!HomeRole.isSelected(this)&&manager.isRoleAvailable(RoleManager.ROLE_HOME)){
+            runCatching{homeRoleLauncher.launch(manager.createRequestRoleIntent(RoleManager.ROLE_HOME))}.onFailure{HomeRole.settings(this)}
+        }else HomeRole.settings(this)
+    }
     private fun launchOverHome() {
+        if(HomeRole.isSelected(this)){LauncherActivity.openFromSettings(this,true);return}
         if(!AssistantVoiceService.isReady(this)) {
             Toast.makeText(this,"Oganessonを標準デジタルアシスタントに設定してください。",Toast.LENGTH_LONG).show()
             requestAssistant()
@@ -148,6 +156,8 @@ class MainActivity : ComponentActivity() {
         var launchAfterConsent by remember { mutableStateOf(false) }
         val tick=refresh
         val backdropStatus=remember(tick){AssistBackdropDiagnostics.get(this)}
+        val homeSelected=remember(tick){HomeRole.isSelected(this)}
+        val homeOptics=remember(tick){HomeOpticsStatus.label(this)}
         val assistant=remember(tick) { isAssistant() }
         val voiceSelected=remember(tick) { AssistantVoiceService.isSelected(this) }
         val mic=remember(tick) { SpeechEngine.hasPermission(this) }
@@ -168,10 +178,16 @@ class MainActivity : ComponentActivity() {
             Text("Oganesson",fontSize=32.sp,fontWeight=FontWeight.Medium,letterSpacing=(-.9f).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
             Text("I N T E L L I G E N C E",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(10.dp))
-            Text("Motion & Interface  ·  0.1.10 alpha11",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+            Text("Motion & Interface  ·  0.2.0 alpha12",fontSize=12.sp,color=muted,modifier=Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(26.dp))
             Text("下部の操作バーからホーム画面でOgを起動、またはMotion Labで動作を確認できます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Text("標準アシスタントとして設定した後は、端末のアシスタント起動ジェスチャーや対応する電源ボタン操作で、ほかのアプリ上でもOgを呼び出せます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
+            Section("Oganesson Home")
+            SettingAction("標準ホーム",if(homeSelected)"Oganesson Homeが選択済み" else "Androidの標準ホームに登録できます",if(homeSelected)"変更" else "登録"){requestHomeRole()}
+            TextButton(onClick={LauncherActivity.openFromSettings(this)}){Text("ホームを開く・プレビュー")}
+            TextButton(onClick={LauncherActivity.openFromSettings(this,true)}){Text("Oganesson HomeでOgを起動")}
+            Text("ホーム光学描画："+homeOptics,fontSize=13.sp,color=muted,lineHeight=20.sp)
+            Text("自分のホームの壁紙とアイコンを光学エンジンに直接渡します。自分のウィンドウだけを描画するため、画面コンテキスト取得の許可は不要です。",fontSize=12.sp,color=muted,lineHeight=18.sp)
             Section("システム統合")
             SettingAction("標準アシスタント",if(voiceSelected)"システム音声サービス選択済み" else if(assistant)"登録済み / 音声サービス未選択" else "未登録",if(assistant)"設定" else "登録") { requestAssistant() }
             SettingSwitch("呼び出し時に音声入力","標準アシスタントの呼び出し時だけ、許可済みのマイクを自動で使用します。非表示時は収音しません。",config.autoListenOnInvoke,reduced=reduced){update(config.copy(autoListenOnInvoke=it))}
@@ -212,13 +228,13 @@ class MainActivity : ComponentActivity() {
             SettingSwitch("ハプティクス","操作に端末標準の振動を使用",config.haptics,reduced=reduced){update(config.copy(haptics=it))}
             TextButton(onClick={update(MotionSettings(assistGlassSnapshot=config.assistGlassSnapshot))}){Text("モーション設定を初期化")}
             Section("端末・プライバシー")
-            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.1.10-alpha11",fontSize=14.sp,color=muted,lineHeight=22.sp)
+            Text("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER} ${Build.MODEL}\nアプリ：0.2.0-alpha12",fontSize=14.sp,color=muted,lineHeight=22.sp)
             Spacer(Modifier.height(12.dp))
             Text("Phase 01ではAI推論は未接続です。音声認識結果・入力文字・読み上げを使用してUIを検証します。マイクは音声ボタンを押したとき、または自動音声入力を有効にしてアシスタントを呼び出したときだけ起動します。画面録画は行いません。背景屈折への明示的な同意がある場合のみ、Androidに画面画像とコンテキストを要求します。画像は描画だけに使用して終了時に破棄し、コンテキストは使用しません。",fontSize=13.sp,color=muted,lineHeight=21.sp)
             Spacer(Modifier.height(108.dp))
         }
         GlassActionDock(backdrop=backdrop,onLaunch={
-            if(config.assistGlassSnapshot)launchOverHome()else {launchAfterConsent=true;showSnapshotConsent=true}
+            if(homeSelected||config.assistGlassSnapshot)launchOverHome()else {launchAfterConsent=true;showSnapshotConsent=true}
         },onLab={preview(true)},
             reduced=config.reduceMotion||config.powerSaving,
             modifier=Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=20.dp,vertical=12.dp).fillMaxWidth())

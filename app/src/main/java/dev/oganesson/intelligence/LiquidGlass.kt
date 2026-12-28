@@ -160,6 +160,7 @@ private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
 class GlassPanelHost(context:Context):FrameLayout(context) {
     private var frame by mutableStateOf<GlassMotionFrame?>(null)
     private var capturedBitmap by mutableStateOf<Bitmap?>(null)
+    private var launcherBitmap by mutableStateOf<Bitmap?>(null)
     private var testBitmap by mutableStateOf<Bitmap?>(null)
     private var ready=false
     private val compose=ComposeView(context).apply {
@@ -167,7 +168,7 @@ class GlassPanelHost(context:Context):FrameLayout(context) {
         setContent {
             SideEffect{ready=true}
             Box(Modifier.fillMaxSize()){
-                frame?.let{if(it.visibility>.003f)MotionGlass(it,capturedBitmap?:testBitmap)}
+                frame?.let{if(it.visibility>.003f)MotionGlass(it,launcherBitmap?:capturedBitmap?:testBitmap)}
             }
         }
     }
@@ -180,6 +181,7 @@ class GlassPanelHost(context:Context):FrameLayout(context) {
     fun configure(@Suppress("UNUSED_PARAMETER") settings:MotionSettings){ /* Motion settings are applied by MotionView. */ }
     fun setSnapshot(bitmap:Bitmap?){capturedBitmap=bitmap?.takeUnless{it.isRecycled}}
     fun setTestImage(bitmap:Bitmap?){if(testBitmap!==bitmap)testBitmap=bitmap}
+    fun setLauncherImage(bitmap:Bitmap?){launcherBitmap=bitmap?.takeUnless{it.isRecycled}}
     fun rejectIncompatibleImage(current:GlassMotionFrame):Boolean{
         val image=capturedBitmap?:return false
         if(current.screenWidth<=0||current.screenHeight<=0)return false
@@ -188,6 +190,7 @@ class GlassPanelHost(context:Context):FrameLayout(context) {
         return true
     }
     fun sourceDescription():String=when {
+        frame?.let{matchesDisplay(launcherBitmap,it)}==true->"Oganesson Home (own window)"
         frame?.let{matchesDisplay(capturedBitmap,it)}==true->"authorized snapshot (single frame)"
         frame?.let{matchesDisplay(testBitmap,it)}==true->"Motion Lab image (same sampler)"
         else->"local optical field; no launcher pixels"
@@ -195,10 +198,10 @@ class GlassPanelHost(context:Context):FrameLayout(context) {
     fun present(next:GlassMotionFrame?):Boolean{
         val available=ready&&isAttachedToWindow&&isHardwareAccelerated&&width>0&&height>0
         frame=if(available)next else null
-        if(next==null){capturedBitmap=null;testBitmap=null}
+        if(next==null){capturedBitmap=null;testBitmap=null;launcherBitmap=null}
         return available&&next!=null
     }
-    override fun onDetachedFromWindow(){frame=null;capturedBitmap=null;testBitmap=null;ready=false;super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){frame=null;capturedBitmap=null;testBitmap=null;launcherBitmap=null;ready=false;super.onDetachedFromWindow()}
 }
 
 /** VoiceInteractionSession has no ComponentActivity lifecycle. Supply real view-tree owners. */
