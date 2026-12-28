@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
         }else HomeRole.settings(this)
     }
     private fun launchOverHome() {
-        if(HomeRole.isSelected(this)){LauncherActivity.openFromSettings(this,true);return}
+        if(HomeRole.isSelected(this)){LauncherActivity.openFromSettings(this@MainActivity,true);return}
         if(!AssistantVoiceService.isReady(this)) {
             Toast.makeText(this,"Oganessonを標準デジタルアシスタントに設定してください。",Toast.LENGTH_LONG).show()
             requestAssistant()
@@ -184,8 +184,8 @@ class MainActivity : ComponentActivity() {
             Text("標準アシスタントとして設定した後は、端末のアシスタント起動ジェスチャーや対応する電源ボタン操作で、ほかのアプリ上でもOgを呼び出せます。",fontSize=13.sp,color=muted,lineHeight=20.sp)
             Section("Oganesson Home")
             SettingAction("標準ホーム",if(homeSelected)"Oganesson Homeが選択済み" else "Androidの標準ホームに登録できます",if(homeSelected)"変更" else "登録"){requestHomeRole()}
-            TextButton(onClick={LauncherActivity.openFromSettings(this)}){Text("ホームを開く・プレビュー")}
-            TextButton(onClick={LauncherActivity.openFromSettings(this,true)}){Text("Oganesson HomeでOgを起動")}
+            TextButton(onClick={LauncherActivity.openFromSettings(this@MainActivity)}){Text("ホームを開く・プレビュー")}
+            TextButton(onClick={LauncherActivity.openFromSettings(this@MainActivity,true)}){Text("Oganesson HomeでOgを起動")}
             Text("ホーム光学描画："+homeOptics,fontSize=13.sp,color=muted,lineHeight=20.sp)
             Text("自分のホームの壁紙とアイコンを光学エンジンに直接渡します。自分のウィンドウだけを描画するため、画面コンテキスト取得の許可は不要です。",fontSize=12.sp,color=muted,lineHeight=18.sp)
             Section("システム統合")
