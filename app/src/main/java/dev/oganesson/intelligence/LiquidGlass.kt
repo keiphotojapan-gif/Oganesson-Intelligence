@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
@@ -62,66 +64,63 @@ import com.kyant.backdrop.effects.vibrancy
 
 /** Only accept an aspect-matched full-display assist snapshot; a task-only or
  * rotated image cannot be aligned reliably. No file or network operations. */
-private fun matchesDisplay(image:ImageBitmap?,frame:GlassMotionFrame):Boolean {
-    if(image==null||frame.screenWidth<=0||frame.screenHeight<=0)return false
+private fun matchesDisplay(image:Bitmap?,frame:GlassMotionFrame):Boolean {
+    if(image==null||image.isRecycled||frame.screenWidth<=0||frame.screenHeight<=0)return false
     val imageRatio=image.width.toFloat()/image.height.coerceAtLeast(1)
     val displayRatio=frame.screenWidth.toFloat()/frame.screenHeight
     return abs(imageRatio/displayRatio-1f)<.025f
 }
 
-/** Real underlying content when Android supplies an explicitly permitted, single
- * assist snapshot. Otherwise draw ONLY translucent local optical material, so
- * the live launcher shows through; do not claim live cross-window refraction. */
-@Composable private fun rememberPrismEnvironment(frame:GlassMotionFrame,snapshot:ImageBitmap?):Backdrop {
+/** Backdrop source contains actual spatial optical detail rather than a transparent fill.
+ * For real screenshots use the original display coordinate system. The AGSL field already
+ * samples displaced RGB channels; Backdrop adds a second, bounded edge lens and scattering. */
+@Composable private fun rememberPrismEnvironment(frame:GlassMotionFrame,snapshot:Bitmap?,testPattern:Boolean):Backdrop {
     val live=rememberUpdatedState(frame)
-    val image=rememberUpdatedState(snapshot)
+    val optics=remember(snapshot,testPattern){RefractiveOptics(snapshot,testPattern)}
+    val image=remember(snapshot){snapshot?.takeUnless{it.isRecycled}?.asImageBitmap()}
+    val density=LocalDensity.current.density
     return rememberCanvasBackdrop {
         val f=live.value
-        val img=image.value
-        val captured=matchesDisplay(img,f)
-        if(captured&&img!=null){
-            drawImage(image=img,srcOffset=IntOffset.Zero,srcSize=IntSize(img.width,img.height),
-                dstOffset=IntOffset(-f.screenX.roundToInt(),-f.screenY.roundToInt()),
-                dstSize=IntSize(f.screenWidth,f.screenHeight),filterQuality=FilterQuality.Medium)
-        }
-        val m=f.morph.coerceIn(0f,1f)
-        // Crucial: no opaque gray canvas in the glass region. Only the compact
-        // upper camera cap is black; the lower lens and full panel transmit light.
-        val upper=lerp(Color.Black,Color.Black.copy(alpha=if(captured).53f else .40f),m)
-        val middle=lerp(Color(0x404D4D50),Color.Black.copy(alpha=.18f),m)
-        val bottom=lerp(Color(0x70F8F8FA),Color(0x301C1C1E),m)
-        drawRect(Brush.verticalGradient(0f to upper,.29f to upper,.52f to middle,1f to bottom))
-        val gain=(1f-m)*f.strength.coerceIn(0f,1f)
-        if(gain>.005f&&size.width>0f&&size.height>0f){
-            val w=size.width;val h=size.height
-            val amp=(.028f+.085f*f.audio)*h
-            val phase=f.phase*2.6f
-            // Two broad, tapered caustics with separated warm/cool dispersion.
-            // A curved light sheet, not one thin blurred white line.
-            val band=(.019f+.020f*f.audio)*h
-            val colors=listOf(Color(0xFFFFA86A),Color(0xFFFFE8BB),Color(0xFFFFFFFF),Color(0xFFB9F4FF),Color(0xFF87A8FF))
-            for(i in colors.indices){
-                val path=Path()
-                val shift=(i-2f)*band*.85f
-                for(j in 0..40){
-                    val u=j/40f;val taper=sin(u*Math.PI).toFloat()
-                    val x=w*(.10f+.80f*u)
-                    val center=h*.56f+sin(u*6.283185f+phase)*amp*taper
-                    val y=center+shift*taper
-                    if(j==0)path.moveTo(x,y)else path.lineTo(x,y)
+        val captured=matchesDisplay(snapshot,f)
+        var drawn=false
+        drawIntoCanvas { c->drawn=optics.draw(c.nativeCanvas,size.width,size.height,f,density,captured) }
+        if(!drawn){
+            // Kyant still receives real pixels when the optional native shader is unavailable.
+            if(captured&&image!=null){
+                drawImage(image=image,srcOffset=IntOffset.Zero,srcSize=IntSize(image.width,image.height),
+                    dstOffset=IntOffset(-f.screenX.roundToInt(),-f.screenY.roundToInt()),
+                    dstSize=IntSize(f.screenWidth,f.screenHeight),filterQuality=FilterQuality.Medium)
+            }else if(testPattern){
+                val step=24.dp.toPx()
+                val columns=(size.width/step).toInt()+2
+                val rows=(size.height/step).toInt()+2
+                for(x in 0 until columns)for(y in 0 until rows){
+                    drawRect(if((x+y)%2==0)Color(0xFF283746)else Color(0xFF8294A5),
+                        topLeft=Offset(x*step,y*step),size=androidx.compose.ui.geometry.Size(step,step))
                 }
-                drawPath(path,colors[i].copy(alpha=(gain*(if(i==2).99f else .78f)).coerceIn(0f,1f)),
-                    style=Stroke(width=maxOf(1f,band),cap=androidx.compose.ui.graphics.StrokeCap.Round))
+            }else{
+                val m=f.morph.coerceIn(0f,1f)
+                drawRect(Brush.verticalGradient(0f to Color.Black,.29f to Color.Black,
+                    .54f to Color(0x9949494D),1f to lerp(Color(0xAABFC0C6),Color(0xE81C1C1E),m)))
+                val w=size.width;val h=size.height
+                val alpha=(1f-m)*f.strength
+                for(i in 0..1){
+                    val path=Path()
+                    for(j in 0..40){
+                        val u=j/40f
+                        val taper=sin(u*Math.PI).toFloat()
+                        val y=h*(.55f+sin(u*6.28f-f.phase*2f)*.05f*taper+(i-.5f)*.12f*taper)
+                        if(j==0)path.moveTo(w*(.10f+.8f*u),y)else path.lineTo(w*(.10f+.8f*u),y)
+                    }
+                    drawPath(path,if(i==0)Color(0xFFFFD5A0).copy(alpha=alpha)else Color(0xFFA6E8FF).copy(alpha=alpha),
+                        style=Stroke(width=maxOf(1f,h*.027f)))
+                }
             }
-            // Bottom reflection is a transparent localized light, not a white fill.
-            drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha=.20f*gain),Color.Transparent),
-                center=Offset(w*.5f,h*.97f),radius=maxOf(1f,w*.43f)))
         }
     }
 }
 
-/** Animated actual Backdrop surface: refraction, transmission and moving neutral rim. */
-@Composable private fun MotionGlass(frame:GlassMotionFrame,snapshot:ImageBitmap?,reduced:Boolean){
+@Composable private fun MotionGlass(frame:GlassMotionFrame,snapshot:Bitmap?,testPattern:Boolean){
     val density=LocalDensity.current
     val m=frame.morph.coerceIn(0f,1f)
     val v=frame.visibility.coerceIn(0f,1f)
@@ -130,60 +129,55 @@ private fun matchesDisplay(image:ImageBitmap?,frame:GlassMotionFrame):Boolean {
     val minSide=min(frame.width,frame.height).coerceAtLeast(1f)
     val radiusPx=((1f-m)*minSide*.49f+m*with(density){31.dp.toPx()}).coerceIn(0f,minSide*.5f)
     val shape=RoundedCornerShape(with(density){radiusPx.toDp()})
-    val environment=rememberPrismEnvironment(frame,snapshot)
-    val material=if(reduced){
-        Modifier.clip(shape).background(lerp(OgPalette.Base,OgPalette.Elevated,m))
-    }else{
-        Modifier.drawBackdrop(
-            backdrop=environment,shape={shape},
-            effects={
-                // Keep the local spectral caustic sharp. For a real captured
-                // backdrop use regular-material scattering for readable text.
-                vibrancy()
-                blur((if(captured)(3f+9f*m) else (.65f+1.5f*m)).dp.toPx())
-                val optical=(.5f+.5f*amount)*v
-                lens(
-                    min(radiusPx*.88f,(10f+17f*m+5f*frame.audio).dp.toPx()*optical),
-                    min(minSide*.78f,(19f+21f*m+9f*frame.audio).dp.toPx()*optical),
-                    depthEffect=true,chromaticAberration=false
-                )
-            },
-            onDrawSurface={
-                // Regular dark material over text; Clear-like transmission for
-                // the lower compact lens. No rainbow outline or opaque base.
-                val scrim=(if(captured).52f else .57f)*m
-                drawRect(Color.Black.copy(alpha=scrim))
-                if(size.width>2f&&size.height>2f){
-                    val rimAlpha=(.20f+.19f*amount+.10f*frame.audio).coerceIn(0f,.65f)
-                    val rim=Brush.verticalGradient(0f to Color.White.copy(alpha=rimAlpha*.45f),
-                        .38f to Color.White.copy(alpha=rimAlpha*.12f),
-                        .78f to Color.White.copy(alpha=rimAlpha*.78f),1f to Color.White.copy(alpha=rimAlpha))
-                    val sw=1.0.dp.toPx()
-                    drawRoundRect(brush=rim,topLeft=Offset(sw/2,sw/2),
-                        size=androidx.compose.ui.geometry.Size((size.width-sw).coerceAtLeast(1f),(size.height-sw).coerceAtLeast(1f)),
-                        cornerRadius=CornerRadius((radiusPx-sw/2).coerceAtLeast(0f)),style=Stroke(sw))
-                }
+    val environment=rememberPrismEnvironment(frame,snapshot,testPattern)
+    val material=Modifier.drawBackdrop(
+        backdrop=environment,shape={shape},
+        effects={
+            vibrancy()
+            // Small blur preserves visibly warped edges instead of smearing them away.
+            blur((if(captured||testPattern)(1.5f+3.5f*m) else (.40f+.8f*m)).dp.toPx())
+            val optical=(.65f+.35f*amount)*v
+            lens(min(radiusPx*.86f,(12f+7f*m).dp.toPx()*optical),
+                min(minSide*.63f,(16f+11f*m+5f*frame.audio).dp.toPx()*optical),
+                depthEffect=true,chromaticAberration=false)
+        },
+        onDrawSurface={
+            // The camera cap is integral to the compact glass. The panel remains a
+            // dark regular material; no duplicate opaque background.
+            val upper=(1f-m)*.92f
+            drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha=upper),
+                .27f to Color.Black.copy(alpha=upper*.95f),
+                .43f to Color.Transparent,1f to Color.Transparent))
+            drawRect(Color.Black.copy(alpha=if(captured||testPattern).13f*m else .05f*m))
+            if(size.width>2f&&size.height>2f){
+                val rimAlpha=(.23f+.22f*amount+.08f*frame.audio).coerceIn(0f,.6f)
+                val rim=Brush.verticalGradient(0f to Color.White.copy(alpha=rimAlpha*.62f),
+                    .35f to Color.White.copy(alpha=rimAlpha*.12f),.78f to Color.White.copy(alpha=rimAlpha*.50f),
+                    1f to Color.White.copy(alpha=rimAlpha*.90f))
+                val sw=.85.dp.toPx()
+                drawRoundRect(brush=rim,topLeft=Offset(sw/2,sw/2),
+                    size=androidx.compose.ui.geometry.Size((size.width-sw).coerceAtLeast(1f),(size.height-sw).coerceAtLeast(1f)),
+                    cornerRadius=CornerRadius((radiusPx-sw/2).coerceAtLeast(0f)),style=Stroke(sw))
             }
-        )
-    }
+        })
     Box(Modifier.absoluteOffset{IntOffset(frame.left.roundToInt(),frame.top.roundToInt())}
         .requiredSize(with(density){frame.width.coerceAtLeast(1f).toDp()},with(density){frame.height.coerceAtLeast(1f).toDp()})
         .graphicsLayer{alpha=v}.then(material))
 }
 
-/** Decorative host. A snapshot is retained only in memory for the current
- * explicitly authorized assistant invocation, and cleared on hide/detach. */
-class GlassPanelHost(context:Context):FrameLayout(context) {
+/** Never labels the actual launcher as refracted unless a matching screenshot was received.
+ * Motion Lab uses an explicit synthetic chart for the optics test. */
+class GlassPanelHost(context:Context,private val testPattern:Boolean=false):FrameLayout(context) {
     private var frame by mutableStateOf<GlassMotionFrame?>(null)
-    private var snapshot by mutableStateOf<ImageBitmap?>(null)
-    private var reduced by mutableStateOf(false)
+    private var snapshot by mutableStateOf<Bitmap?>(null)
+    private var reduced=false
     private var ready=false
     private val compose=ComposeView(context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         setContent {
             SideEffect{ready=true}
             Box(Modifier.fillMaxSize()){
-                frame?.let{if(it.visibility>.003f)MotionGlass(it,snapshot,reduced)}
+                frame?.let{if(it.visibility>.003f)MotionGlass(it,snapshot,testPattern)}
             }
         }
     }
@@ -192,11 +186,16 @@ class GlassPanelHost(context:Context):FrameLayout(context) {
         importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(compose,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
     }
-    fun configure(settings:MotionSettings){reduced=settings.powerSaving||settings.reduceMotion}
-    fun setSnapshot(bitmap:Bitmap?){snapshot=bitmap?.takeUnless{it.isRecycled}?.asImageBitmap()}
-    fun sourceDescription():String=if(frame?.let{matchesDisplay(snapshot,it)}==true)"assist snapshot (local)" else "transparent local optics"
+    // Reduce Motion controls animation in MotionModel; it must not silently remove the material.
+    fun configure(settings:MotionSettings){reduced=settings.powerSaving}
+    fun setSnapshot(bitmap:Bitmap?){snapshot=bitmap?.takeUnless{it.isRecycled}}
+    fun sourceDescription():String=when {
+        frame?.let{matchesDisplay(snapshot,it)}==true->"authorized snapshot (single frame)"
+        testPattern->"Motion Lab test chart"
+        else->"local optical field; no launcher pixels"
+    }
     fun present(next:GlassMotionFrame?):Boolean{
-        val available=ready&&isAttachedToWindow&&isHardwareAccelerated&&width>0&&height>0&&!reduced
+        val available=ready&&isAttachedToWindow&&isHardwareAccelerated&&width>0&&height>0
         frame=if(available)next else null
         if(next==null)snapshot=null
         return available&&next!=null

@@ -10,8 +10,8 @@ android {
         applicationId = "dev.oganesson.intelligence"
         minSdk = 33
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.1.7-alpha08"
+        versionCode = 9
+        versionName = "0.1.8-alpha09"
     }
     buildFeatures { compose = true }
     compileOptions {

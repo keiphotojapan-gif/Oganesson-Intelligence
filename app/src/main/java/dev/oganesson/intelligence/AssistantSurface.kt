@@ -43,7 +43,7 @@ import kotlin.math.min
 /** Used by both the real VoiceInteractionSession and the local preview. No WebView. */
 class AssistantSurface(context: Context, private val lab: Boolean = false, private val systemFloating: Boolean = false, private val close: () -> Unit) : FrameLayout(context) {
     val motion = MotionView(context)
-    private val glassHost=GlassPanelHost(context)
+    private val glassHost=GlassPanelHost(context,lab)
     private val cameraCover=CameraCoverView(context)
     private val scrollView=ScrollView(context).apply { isFillViewport=false;clipToPadding=false;isVerticalScrollBarEnabled=false }
     private val settingsStore = MotionPreferences(context)
@@ -103,7 +103,10 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         addView(cameraCover,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         motion.glassSource={glassHost.sourceDescription()}
         motion.onGlassFrame={frame->
-            cameraCover.present(frame?.cameraCover,frame?.visibility?:0f)
+            // Compact glass already contains the dark sensor cap. Fade in ONLY a
+            // horizontal pill as the surface expands away; never a connector.
+            val pillAlpha=frame?.let { it.visibility*((it.morph-.22f)/.42f).coerceIn(0f,1f) }?:0f
+            cameraCover.present(frame?.cameraCover,pillAlpha)
             if(frame!=null&&!isCompact()){
                 val t=((frame.morph-.24f)/.54f).coerceIn(0f,1f)
                 panel.alpha=t*t*(3f-2f*t)*frame.visibility
@@ -156,8 +159,7 @@ class AssistantSurface(context: Context, private val lab: Boolean = false, priva
         orbControl.visibility=if(compact&&alive)VISIBLE else GONE
         scroll.visibility=if(compact)INVISIBLE else VISIBLE
         val lp=scroll.layoutParams as LayoutParams
-        // Only content obeys the safe text inset. The optical camera shoulder
-        // is rendered independently above it in all assistant states.
+        // Keep the separate horizontal camera pill above the safe content area.
         val top=safe.top+dp(4)
         val widthLimit=min(dp(560),max(1,width-safe.left-safe.right-dp(20)))
         val hLimit=max(dp(88),height-top-max(safe.bottom,imeBottom)-dp(if(lab) 212 else 14))

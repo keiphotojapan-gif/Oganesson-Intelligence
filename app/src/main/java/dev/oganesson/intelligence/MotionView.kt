@@ -121,14 +121,12 @@ class MotionView(context: Context) : View(context) {
         val w=max(1f,mix(hw,dest.width()/2,m)); val h=max(1f,mix(hh,dest.height()/2,m))
         shape.set(x-w,y-h,x+w,y+h)
         val localCamera=cameraOnScreen?.let{CameraBox(it.left-originX,it.top-originY,it.right-originX,it.bottom-originY)}
-        val cover=CameraCoverGeometry.calculate(CameraBox(shape.left,shape.top,shape.right,shape.bottom),localCamera,ax,ay,d,width.toFloat(),height.toFloat())
+        val cover=CameraCoverGeometry.calculate(localCamera,ax,ay,d,width.toFloat(),height.toFloat())
         glassActive=onGlassFrame?.invoke(GlassMotionFrame(shape.left,shape.top,shape.width(),shape.height(),v,m,f.audio,f.phase,s.glass,s.strength,s.spread,
             cover,shape.left+originX,shape.top+originY,screenWidth,screenHeight))==true
         // Do not draw a second opaque gradient beneath transparent Backdrop.
-        // The independent black camera mask is above both renderers.
+        // The compact sensor cap and separate expanded pill never form a neck.
         val prismVisibility=if(glassActive)0f else v
-        // The black cap visually surrounds the physical hole; system icons remain OS-owned.
-        val join=if(!placement.detected || abs(ax-c.centerX())>c.width()*.37f)0f else (1f-m)*v
         val edge=when(s.style){MotionStyle.ORB->0f;MotionStyle.FUSION->.018f;MotionStyle.EDGE->.055f}*f.edge*v*s.strength
         if(edge>.001f) {
             paint.shader=null;paint.style=Paint.Style.STROKE;paint.strokeWidth=2*d
@@ -143,7 +141,6 @@ class MotionView(context: Context) : View(context) {
         } else if(shader!=null && !gpuFailed && canvas.isHardwareAccelerated) {
             try {
                 shader.setFloatUniform("uShape",x,y,w,h)
-                shader.setFloatUniform("uAnchor",ax,ay,seedW,join)
                 shader.setFloatUniform("uDp",d)
                 shader.setFloatUniform("uTime",f.phase)
                 shader.setFloatUniform("uAudio",f.audio)

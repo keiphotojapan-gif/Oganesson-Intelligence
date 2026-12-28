@@ -5,7 +5,6 @@ package dev.oganesson.intelligence
 object PrismShader {
     const val SOURCE = """
 uniform float4 uShape;
-uniform float4 uAnchor;
 uniform float uDp;
 uniform float uTime;
 uniform float uAudio;
@@ -34,11 +33,6 @@ half4 main(float2 p) {
     float radius=min(min(halfSize.x,halfSize.y),31.0*uDp);
     float panelD=roundedBox(local,halfSize,radius);
     float sd=mix(orbD,panelD,uMorph);
-    // Black neck connects the upper cap to the reported camera edge. Do not draw on the sensor.
-    float neckW=max(1.0,uAnchor.z*.70);
-    float neckH=max(1.0,4.0*uDp);
-    float neckD=roundedBox(p-float2(uAnchor.x,uAnchor.y+neckH),float2(neckW,neckH),neckH);
-    sd=mix(sd,smoothUnion(sd,neckD,9.0*uDp),uAnchor.w);
     float mask=1.0-smoothstep(-.8*uDp,.8*uDp,sd);
     float inside=clamp(1.0-superLength*superLength,0.0,1.0);
     float normalZ=sqrt(inside);
